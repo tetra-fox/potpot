@@ -48,11 +48,6 @@ const AROUND: wgpu::Color = wgpu::Color {
 ///
 /// Blue comes first and the colors are in sRGB, which is how a window is given them.
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8UnormSrgb;
-/// The format the flat shapes are drawn over the picture in.
-///
-/// It is [`FORMAT`] without the sRGB encoding, so the shapes' colors are blended as they are to
-/// look.
-const OVER: wgpu::TextureFormat = wgpu::TextureFormat::Bgra8Unorm;
 /// The longest a frame may take the graphics device before it is given up on.
 const DRAWN_WITHIN: Duration = Duration::from_secs(1);
 /// The longest a single wait for a frame lasts.
@@ -238,7 +233,9 @@ struct Canvas {
   size: [u32; 2],
   texture: wgpu::Texture,
   view: wgpu::TextureView,
-  /// The texture in [`OVER`], for the flat shapes to be drawn on.
+  /// The texture without its sRGB encoding, for the flat shapes to be drawn on.
+  ///
+  /// The shapes' colors are blended there as they are to look.
   over: wgpu::TextureView,
   /// The frame's pixels once it is drawn, in rows of `row` bytes.
   read: wgpu::Buffer,
@@ -259,7 +256,7 @@ impl Canvas {
       dimension: wgpu::TextureDimension::D2,
       format: FORMAT,
       usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-      view_formats: &[OVER],
+      view_formats: &[FORMAT.remove_srgb_suffix()],
     });
     let row = Self::row(size[0]);
     let read = device.create_buffer(&wgpu::BufferDescriptor {
@@ -272,7 +269,7 @@ impl Canvas {
       size,
       view: texture.create_view(&wgpu::TextureViewDescriptor::default()),
       over: texture.create_view(&wgpu::TextureViewDescriptor {
-        format: Some(OVER),
+        format: Some(FORMAT.remove_srgb_suffix()),
         ..Default::default()
       }),
       texture,
@@ -497,7 +494,10 @@ fn made<S: Skin>(
     };
     let mut skin = skin(&gpu);
     laid_out(graphics, &mut skin, interaction, settings, first);
-    (skin, FlatRenderer::new(&graphics.device, OVER))
+    (
+      skin,
+      FlatRenderer::new(&graphics.device, FORMAT.remove_srgb_suffix()),
+    )
   })
 }
 
@@ -1772,7 +1772,7 @@ mod tests {
     let place = fitted(window, size);
     let canvas = Canvas::new(device, window);
     assert!(canvas.row > window[0] * 4);
-    let mut flat = FlatRenderer::new(device, OVER);
+    let mut flat = FlatRenderer::new(device, FORMAT.remove_srgb_suffix());
     let mut number = numbers();
     let point = |number: &mut dyn FnMut() -> f32| [number() * 200.0, number() * 100.0];
     let mut lines: Vec<[[f32; 2]; 2]> = (0..6)
