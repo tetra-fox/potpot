@@ -134,8 +134,8 @@ impl Corner {
 
 /// Returns whether two shapes are drawn alike.
 ///
-/// They are compared by the bytes the GPU is sent for them, so that a shape holding a NaN is
-/// drawn alike with itself.
+/// It compares the bytes of each shape's [`Corner::shared`], which is what every corner the GPU
+/// is sent holds but its `side`. A shape holding a NaN is then alike with itself.
 fn alike(one: &Shape, other: &Shape) -> bool {
   bytemuck::bytes_of(&Corner::shared(one)) == bytemuck::bytes_of(&Corner::shared(other))
 }
