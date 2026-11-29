@@ -297,8 +297,8 @@ impl Pipeline {
 
   /// Draws a drawing onto its place on the target.
   ///
-  /// Everything outside the place stays as it was. With `clear`, the place is cleared to no
-  /// color first.
+  /// With `clear`, the whole target is cleared to no color first. Without it, everything
+  /// outside the place stays as it was.
   pub(crate) fn draw(
     &self,
     encoder: &mut wgpu::CommandEncoder,
