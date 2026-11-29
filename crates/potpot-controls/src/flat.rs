@@ -201,12 +201,18 @@ impl Flat {
   ///
   /// # Panics
   ///
-  /// Panics if the length of a dash is not at least zero or the gap is not above zero.
+  /// Panics if the length of a dash is not a finite number of at least zero.
+  ///
+  /// Panics if the gap is not a finite number above zero.
   pub fn dashed(&mut self, points: &[Point], weight: f32, dashes: Dashes, color: Color) {
     let Dashes { length, gap } = dashes;
     assert!(
-      length >= 0.0 && gap > 0.0,
-      "a dash is at least zero long and a gap longer than zero"
+      length.is_finite() && length >= 0.0,
+      "a dash is a finite length of at least zero"
+    );
+    assert!(
+      gap.is_finite() && gap > 0.0,
+      "a gap is a finite length above zero"
     );
     let runs = runs(points);
     // how far along the curve each of its lines ends
@@ -457,6 +463,18 @@ mod tests {
       dots,
       [[0.0, 0.0], [4.5, 0.0], [9.5, 0.0], [14.5, 0.0], [19.5, 0.0]]
     );
+  }
+
+  #[test]
+  #[should_panic(expected = "a dash is a finite length of at least zero")]
+  fn a_dash_of_endless_length_is_refused() {
+    dashes(&[[0.0, 0.0], [20.0, 0.0]], 1.0, f32::INFINITY, 2.0);
+  }
+
+  #[test]
+  #[should_panic(expected = "a gap is a finite length above zero")]
+  fn an_endless_gap_is_refused() {
+    dashes(&[[0.0, 0.0], [20.0, 0.0]], 1.0, 4.0, f32::INFINITY);
   }
 
   #[test]
