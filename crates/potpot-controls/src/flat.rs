@@ -197,8 +197,8 @@ impl Flat {
   /// The dashes follow the curve's length through its turns, so they are as long on a bend as
   /// on a straight. The first dash starts where the curve's round end starts, half its width
   /// before the first point. A dash that runs past the last point is cut short there and keeps
-  /// its round end. A dash that starts or ends on one of `points`, to within the rounding of
-  /// the lengths along the curve, starts or ends on that very point. Each dash is drawn as a
+  /// its round end. A dash that starts or ends near one of `points`, within `4.0 * f32::EPSILON`
+  /// times the largest coordinate, starts or ends on that very point. Each dash is drawn as a
   /// [`Flat::curve`] is.
   ///
   /// # Panics
@@ -217,10 +217,12 @@ impl Flat {
       "a gap is a finite length above zero"
     );
     let runs = runs(points);
-    // how far along the curve each of its lines ends
-    let ends: Vec<f32> = (runs.iter())
+    // how far along the curve each of its lines ends, summed in f64 so the sums add no error to
+    // where its points lie along it
+    let ends: Vec<f64> = (runs.iter())
       .scan(0.0, |along, run| {
-        *along += run.length;
+        let reach = [0, 1].map(|axis| f64::from(run.to[axis]) - f64::from(run.from[axis]));
+        *along += reach[0].hypot(reach[1]);
         Some(*along)
       })
       .collect();
@@ -229,35 +231,36 @@ impl Flat {
       self.curve(points, weight, color);
       return;
     };
-    // a dash meant to start or end on one of the curve's points misses it by the rounding of the
-    // points and of the sums along them, so a place within that of a point is on it
+    // rounding a line's ends to f32 moves the joints after it about an ulp of the largest
+    // coordinate. a box's corners and the turn of two slanted lines lie within four
     let reach =
-      (points.iter().flatten()).fold(whole, |most, &coordinate| most.max(coordinate.abs()));
-    let rounding = (runs.len() + 1) as f32 * reach * f32::EPSILON;
+      (points.iter().flatten()).fold(0.0_f32, |most, &coordinate| most.max(coordinate.abs()));
+    let window = 4.0 * f64::from(reach * f32::EPSILON);
     // the point a distance along the curve is at, the line it is on, and whether it is that
     // line's own end
-    let place = |along: f32| {
-      let line = ends.partition_point(|&end| end < along - rounding);
+    let place = |along: f64| {
+      let line = ends.partition_point(|&end| end < along - window);
       let run = runs[line];
-      if ends[line] <= along + rounding {
+      if ends[line] <= along + window {
         return (run.to, line, true);
       }
-      let into = along - line.checked_sub(1).map_or(0.0, |before| ends[before]);
-      let at = [
-        run.from[0] + run.way[0] * into,
-        run.from[1] + run.way[1] * into,
-      ];
+      let start = line.checked_sub(1).map_or(0.0, |before| ends[before]);
+      let share = (along - start) / (ends[line] - start);
+      let at = [0, 1].map(|axis| {
+        let [from, to] = [run.from[axis], run.to[axis]].map(f64::from);
+        (from + (to - from) * share) as f32
+      });
       (at, line, false)
     };
     // a dash's round ends reach half the weight past the stretch between its points, and a
     // dash shorter than the weight is a dot in the middle of its length
-    let between = (length - weight).max(0.0);
-    let lead = (length - weight - between) / 2.0;
-    let period = length + gap;
-    let last = ((whole - lead + rounding) / period) as u32;
+    let between = f64::from((length - weight).max(0.0));
+    let lead = (f64::from(length) - f64::from(weight) - between) / 2.0;
+    let period = f64::from(length) + f64::from(gap);
+    let last = ((whole - lead + window) / period) as u32;
     let mut dash = Vec::new();
     for count in 0..=last {
-      let start = count as f32 * period + lead;
+      let start = f64::from(count) * period + lead;
       let [start, end] = [start, start + between].map(|along| along.clamp(0.0, whole));
       let ((first, first_line, on_end), (end, end_line, _)) = (place(start), place(end));
       // a dash from a line's end runs on along the next, and a dot on one has no line between
@@ -424,43 +427,53 @@ mod tests {
 
   #[test]
   fn dashes_on_a_bend_are_as_long_as_on_a_straight() {
-    // a quarter of a circle 40 across, in many short lines that no dash starts or ends on
-    let bend: Vec<Point> = (0..=97)
-      .map(|step| {
-        let angle = step as f32 / 97.0 * std::f32::consts::FRAC_PI_2;
-        [40.0 * angle.cos(), 40.0 * angle.sin()]
-      })
-      .collect();
-    let mut flat = Flat::default();
-    flat.dashed(
-      &bend,
-      1.0,
-      Dashes {
-        length: 6.0,
-        gap: 4.0,
-      },
-      [1.0; 4],
-    );
-    // each dash is a curve whose first line has a round start
-    let mut lengths = Vec::new();
-    for shape in flat.shapes() {
-      let Shape::Line {
-        from, to, joins, ..
-      } = *shape
-      else {
-        panic!("{shape:?} is a line");
-      };
-      if joins[0] == [0.0, 0.0] {
-        lengths.push(0.0);
+    // the lengths of the dashes along a quarter of a circle `radius` round, in `lines` short
+    // lines that no dash starts or ends on
+    let dashed = |lines: u32, radius: f32| {
+      let bend: Vec<Point> = (0..=lines)
+        .map(|step| {
+          let angle = step as f32 / lines as f32 * std::f32::consts::FRAC_PI_2;
+          [radius * angle.cos(), radius * angle.sin()]
+        })
+        .collect();
+      let mut flat = Flat::default();
+      flat.dashed(
+        &bend,
+        1.0,
+        Dashes {
+          length: 6.0,
+          gap: 4.0,
+        },
+        [1.0; 4],
+      );
+      // each dash is a curve whose first line has a round start
+      let mut lengths = Vec::new();
+      for shape in flat.shapes() {
+        let Shape::Line {
+          from, to, joins, ..
+        } = *shape
+        else {
+          panic!("{shape:?} is a line");
+        };
+        if joins[0] == [0.0, 0.0] {
+          lengths.push(0.0);
+        }
+        *lengths.last_mut().expect("a dash has begun") += (to[0] - from[0]).hypot(to[1] - from[1]);
       }
-      *lengths.last_mut().expect("a dash has begun") += (to[0] - from[0]).hypot(to[1] - from[1]);
-    }
+      lengths
+    };
     // the bend is 62.8 long, so six dashes and a seventh cut short
+    let lengths = dashed(97, 40.0);
     assert_eq!(lengths.len(), 7, "{lengths:?}");
-    for length in &lengths[..6] {
-      assert!((length - 5.0).abs() < 1e-3, "{lengths:?}");
-    }
     assert!(lengths[6] < 5.0);
+    // and one of many lines, 1005 long, is a hundred dashes and one cut short
+    let many = dashed(2000, 640.0);
+    assert_eq!(many.len(), 101);
+    for lengths in [&lengths[..6], &many[..100]] {
+      for (dash, length) in lengths.iter().enumerate() {
+        assert!((length - 5.0).abs() < 1e-3, "dash {dash} is {length}");
+      }
+    }
   }
 
   #[test]
@@ -493,7 +506,10 @@ mod tests {
     ];
     // and here every joint falls on a dash's end
     let ends = [[10.3, 10.0], [83.3, 10.0], [83.3, 45.0], [13.3, 45.0]];
-    for path in [&starts[..], &ends[..]] {
+    // slanted, with a turn 35 along and so on a dash's start, then 38 along on a dash's end
+    let slant_start = [[3.3, 7.7], [24.3, 35.7], [35.5, 27.3]];
+    let slant_end = [[3.3, 7.7], [26.1, 38.1], [37.3, 29.7]];
+    for path in [&starts[..], &ends[..], &slant_start[..], &slant_end[..]] {
       for line in dashes(path, 1.0, 4.0, 3.0) {
         let [from, to, ..] = line;
         let length = (to[0] - from[0]).hypot(to[1] - from[1]);
