@@ -466,9 +466,10 @@ mod tests {
     let lengths = dashed(97, 40.0);
     assert_eq!(lengths.len(), 7, "{lengths:?}");
     assert!(lengths[6] < 5.0);
-    // and one of many lines, 1005 long, is a hundred dashes and one cut short
-    let many = dashed(2000, 640.0);
+    // and one of many lines, 1002 long, is a hundred dashes and one cut short
+    let many = dashed(2000, 638.0);
     assert_eq!(many.len(), 101);
+    assert!(many[100] < 5.0);
     for lengths in [&lengths[..6], &many[..100]] {
       for (dash, length) in lengths.iter().enumerate() {
         assert!((length - 5.0).abs() < 1e-3, "dash {dash} is {length}");
