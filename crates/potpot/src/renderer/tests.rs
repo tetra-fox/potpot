@@ -28,9 +28,8 @@ static ONE_DEVICE: Mutex<()> = Mutex::new(());
 
 /// The instance every test's device is opened from.
 ///
-/// It is kept for as long as the process lives, as potpot-window's `graphics::FIRST` is, for the
-/// reason given there: the NVIDIA driver can be loaded only so many times in one process.
-// TODO: make an instance for each test again if a driver stops doing this
+/// It is kept for as long as the process lives, as potpot-window's `graphics::FIRST` is, so the
+/// tests open their devices as a window does.
 static INSTANCE: LazyLock<wgpu::Instance> = LazyLock::new(wgpu::Instance::default);
 
 /// A target that scenes are drawn on and read back from.

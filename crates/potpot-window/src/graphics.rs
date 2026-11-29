@@ -183,10 +183,8 @@ impl Graphics {
 ///
 /// It is kept for as long as the process lives, and every device is opened from it or from
 /// [`LAST`].
-// each vulkan instance loads the nvidia driver on linux (release 595) again, and its
-// libnvidia-tls takes static tls from glibc on every load. after 17 loads none is left, the
-// loader fails to load the driver and an adapter asked of a later instance is the cpu's
-// TODO: make an instance for each device again if a driver stops doing this
+// an implicit vulkan layer can hold only so many instances alive at once. monado's timeline
+// semaphore layer holds 16 and fails vkCreateInstance past that (ENTRY_COUNT in its layer.cpp)
 static FIRST: LazyLock<wgpu::Instance> =
   LazyLock::new(|| instance_of(wgpu::Backends::VULKAN | wgpu::Backends::METAL));
 /// The instance whose adapters are tried when [`FIRST`] has none.
