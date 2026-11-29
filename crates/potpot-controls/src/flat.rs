@@ -254,9 +254,10 @@ impl Flat {
     };
     // a dash's round ends reach half the weight past the stretch between its points, and a
     // dash shorter than the weight is a dot in the middle of its length
-    let between = f64::from((length - weight).max(0.0));
-    let lead = (f64::from(length) - f64::from(weight) - between) / 2.0;
-    let period = f64::from(length) + f64::from(gap);
+    let [long, wide] = [length, weight].map(f64::from);
+    let between = (long - wide).max(0.0);
+    let lead = (long - wide - between) / 2.0;
+    let period = long + f64::from(gap);
     let last = ((whole - lead + window) / period) as u32;
     let mut dash = Vec::new();
     for count in 0..=last {
