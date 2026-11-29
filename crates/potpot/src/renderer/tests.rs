@@ -1398,3 +1398,45 @@ fn a_picture_on_an_object_is_drawn_as_the_flat_shapes_are() {
     }
   }
 }
+
+#[test]
+#[ignore = "needs a graphics device"]
+fn a_picture_shows_on_the_pixels_of_the_scene_its_shapes_are_on() {
+  use potpot_controls::flat::Flat;
+
+  let target = Target::new();
+  let screen = Arc::new(crate::parts::Screen::new(80.0, 50.0).face());
+  // a white block on whole points, on a face from 60 to 140 across and 35 to 85 down
+  let (least, most) = ([90.0, 50.0], [100.0, 56.0]);
+  let mut block = Flat::default();
+  block.rect(least, most, [1.0; 4]);
+  for pixels in [1.0, 2.0] {
+    let mut scene = panel(&mut numbers(5), &[Arc::clone(&screen)]);
+    scene.objects.truncate(1);
+    scene.size = Vec2::new(SIZE[0] as f32, SIZE[1] as f32) / pixels;
+    scene.lean = Vec2::ZERO;
+    scene.objects.push(Object {
+      mesh: Arc::clone(&screen),
+      transform: Mat4::from_translation(Vec3::new(100.0, 60.0, 0.0)),
+      material: Material::matte(Vec3::splat(0.02)),
+      picture: vec![Arc::new(block.clone())],
+    });
+    let mut renderer = Renderer::new(&target.device, FORMAT);
+    target.drawn(&mut renderer, &scene);
+    let picture = target.picture(&renderer);
+    // the block lights itself, and the dark face around it does not
+    let [left, top, right, foot] =
+      [least[0], least[1], most[0], most[1]].map(|side| (side * pixels) as u32);
+    for down in top - 3..foot + 3 {
+      for across in left - 3..right + 3 {
+        let light = picture[((down * SIZE[0] + across) * 4) as usize];
+        let on_block = (left..right).contains(&across) && (top..foot).contains(&down);
+        assert_eq!(
+          light > 0.5,
+          on_block,
+          "{light} at {across}, {down}, {pixels} to a point"
+        );
+      }
+    }
+  }
+}
