@@ -197,7 +197,9 @@ impl Flat {
   /// The dashes follow the curve's length through its turns, so they are as long on a bend as
   /// on a straight. The first dash starts where the curve's round end starts, half its width
   /// before the first point. A dash that runs past the last point is cut short there and keeps
-  /// its round end. Each dash is drawn as a [`Flat::curve`] is.
+  /// its round end. A dash that starts or ends on one of `points`, to within the rounding of
+  /// the lengths along the curve, starts or ends on that very point. Each dash is drawn as a
+  /// [`Flat::curve`] is.
   ///
   /// # Panics
   ///
@@ -227,31 +229,42 @@ impl Flat {
       self.curve(points, weight, color);
       return;
     };
-    // the point a distance along the curve is at, and the line it is on
+    // a dash meant to start or end on one of the curve's points misses it by the rounding of the
+    // points and of the sums along them, so a place within that of a point is on it
+    let reach =
+      (points.iter().flatten()).fold(whole, |most, &coordinate| most.max(coordinate.abs()));
+    let rounding = (runs.len() + 1) as f32 * reach * f32::EPSILON;
+    // the point a distance along the curve is at, the line it is on, and whether it is that
+    // line's own end
     let place = |along: f32| {
-      let line = ends.partition_point(|&end| end < along);
+      let line = ends.partition_point(|&end| end < along - rounding);
       let run = runs[line];
+      if ends[line] <= along + rounding {
+        return (run.to, line, true);
+      }
       let into = along - line.checked_sub(1).map_or(0.0, |before| ends[before]);
       let at = [
         run.from[0] + run.way[0] * into,
         run.from[1] + run.way[1] * into,
       ];
-      (at, line)
+      (at, line, false)
     };
     // a dash's round ends reach half the weight past the stretch between its points, and a
     // dash shorter than the weight is a dot in the middle of its length
     let between = (length - weight).max(0.0);
     let lead = (length - weight - between) / 2.0;
     let period = length + gap;
-    let last = ((whole - lead) / period) as u32;
+    let last = ((whole - lead + rounding) / period) as u32;
     let mut dash = Vec::new();
     for count in 0..=last {
       let start = count as f32 * period + lead;
       let [start, end] = [start, start + between].map(|along| along.clamp(0.0, whole));
-      let ((first, first_line), (end, end_line)) = (place(start), place(end));
+      let ((first, first_line, on_end), (end, end_line, _)) = (place(start), place(end));
+      // a dash from a line's end runs on along the next, and a dot on one has no line between
+      let next = (first_line + usize::from(on_end)).min(end_line);
       dash.clear();
       dash.push(first);
-      dash.extend(runs[first_line..end_line].iter().map(|run| run.to));
+      dash.extend(runs[next..end_line].iter().map(|run| run.to));
       dash.push(end);
       self.curve(&dash, weight, color);
     }
@@ -463,6 +476,37 @@ mod tests {
       dots,
       [[0.0, 0.0], [4.5, 0.0], [9.5, 0.0], [14.5, 0.0], [19.5, 0.0]]
     );
+  }
+
+  #[test]
+  fn a_dash_on_a_joint_starts_or_ends_on_the_curve_s_own_point() {
+    // sides a whole number of dashes long, off the grid, so every joint falls on a dash's start.
+    // in f32 each side is a few millionths off its length, to one side or the other
+    let starts = [
+      [10.1, 10.0],
+      [80.1, 10.0],
+      [80.1, 45.0],
+      [10.1, 45.0],
+      [10.1, 10.0],
+    ];
+    // and here every joint falls on a dash's end
+    let ends = [[10.3, 10.0], [83.3, 10.0], [83.3, 45.0], [13.3, 45.0]];
+    for path in [&starts[..], &ends[..]] {
+      for line in dashes(path, 1.0, 4.0, 3.0) {
+        let [from, to, ..] = line;
+        let length = (to[0] - from[0]).hypot(to[1] - from[1]);
+        // each dash lies on one side, 3 long between its points, or is the dot at the very end
+        assert!(
+          (length - 3.0).abs() < 1e-3 || from == to && to == path[path.len() - 1],
+          "{line:?} on {path:?}"
+        );
+        for corner in path {
+          let near = |point: Point| (point[0] - corner[0]).hypot(point[1] - corner[1]) < 1e-3;
+          assert!(!near(from) || from == *corner, "{line:?} on {path:?}");
+          assert!(!near(to) || to == *corner, "{line:?} on {path:?}");
+        }
+      }
+    }
   }
 
   #[test]
