@@ -68,6 +68,18 @@ impl Corner {
 
   /// Returns the six corners of the two triangles a shape is drawn as.
   fn of(shape: &Shape) -> [Self; 6] {
+    let all = Self::shared(shape);
+    let sides = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
+    [0, 1, 2, 0, 2, 3].map(|side: usize| Self {
+      side: sides[side],
+      ..all
+    })
+  }
+
+  /// Returns what every corner of a shape holds.
+  ///
+  /// The corners differ only in `side`, which is zero here.
+  fn shared(shape: &Shape) -> Self {
     let all = match *shape {
       Shape::Rect { min, max, .. } => Self {
         middle: [(min[0] + max[0]) / 2.0, (min[1] + max[1]) / 2.0],
@@ -113,12 +125,10 @@ impl Corner {
         ..Self::zeroed()
       },
     };
-    let sides = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]];
-    [0, 1, 2, 0, 2, 3].map(|side: usize| Self {
-      side: sides[side],
+    Self {
       color: shape.color(),
       ..all
-    })
+    }
   }
 }
 
@@ -127,7 +137,7 @@ impl Corner {
 /// They are compared by the bytes the GPU is sent for them, so that a shape holding a NaN is
 /// drawn alike with itself.
 fn alike(one: &Shape, other: &Shape) -> bool {
-  bytemuck::bytes_of(&Corner::of(one)) == bytemuck::bytes_of(&Corner::of(other))
+  bytemuck::bytes_of(&Corner::shared(one)) == bytemuck::bytes_of(&Corner::shared(other))
 }
 
 /// Returns whether two lists of shapes are drawn alike.
