@@ -398,7 +398,7 @@ struct Equalizer {
   /// Everything that never moves or changes.
   fixed: Drawn,
   screen: Screen,
-  /// The place of the screen's face among the objects that never move.
+  /// The index of the screen's face in `fixed`.
   face: usize,
   /// The lines and lettering on the screen, over the spectrum.
   grid: Arc<Flat>,

@@ -1,4 +1,6 @@
-//! Screens that show an equalizer, a scope, an envelope and a spectrum.
+//! Screens and the pictures they show.
+//!
+//! They show an equalizer, a scope, an envelope and a spectrum.
 
 use std::f32::consts::TAU;
 use std::sync::Arc;
@@ -159,7 +161,7 @@ fn envelope(flat: &mut Flat, plot: Plot) {
   }
 }
 
-/// Adds a spectrum with a range of its frequencies washed amber.
+/// Adds a spectrum with a range washed amber.
 ///
 /// A clear amber rectangle over the range tints the lines and the spectrum's fill under it, and
 /// a dashed amber line stands at each end of the range.

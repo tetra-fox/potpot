@@ -1213,7 +1213,9 @@ fn the_tone_map_meets_the_khronos_reference_points() {
   }
 }
 
-/// Returns the pixels of a texture of four bytes a pixel, in rows with no gaps.
+/// Returns the pixels of a texture of four bytes a pixel.
+///
+/// They are in rows with no gaps.
 fn texels(target: &Target, texture: &wgpu::Texture) -> Vec<u8> {
   let size = texture.size();
   // a row as it is copied is a multiple of 256 bytes long
@@ -1250,7 +1252,7 @@ fn texels(target: &Target, texture: &wgpu::Texture) -> Vec<u8> {
     .collect()
 }
 
-/// Clears the target and draws a list of shapes over all of it.
+/// Draws a list of shapes over a cleared target.
 ///
 /// The shapes are of a panel `size` points wide and high, and blended as their colors look.
 fn flat_drawn(target: &Target, shapes: &potpot_controls::flat::Flat, size: Vec2) -> Vec<u8> {

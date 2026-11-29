@@ -306,7 +306,7 @@ struct Compressor {
   /// Everything that never moves or changes.
   fixed: Drawn,
   screens: [Screen; 2],
-  /// The place of each screen's face among the objects that never move.
+  /// The index of each screen's face in `fixed`.
   faces: [usize; 2],
   /// The lines and lettering on each screen.
   grids: [Arc<Flat>; 2],

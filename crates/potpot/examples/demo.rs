@@ -299,7 +299,7 @@ struct Face {
   cap: [Arc<Mesh>; 2],
   vu: Vu,
   scope: Screen,
-  /// The place of the scope's face among the objects that never move.
+  /// The index of the scope's face in `fixed`.
   scope_face: usize,
   /// What the scope shows.
   ///

@@ -196,11 +196,11 @@ pub struct Renderer {
   flats: flat::Pipeline,
   /// The picture each object of the drawn scene shows, if any.
   shown: Vec<Option<Shown>>,
-  /// Where each object of the scene being prepared shows its picture, if it shows one.
+  /// Where each object of the prepared scene shows its picture.
   ///
-  /// The vector is kept for its room.
+  /// It is `None` for an object with no picture. The vector is kept for its room.
   frames: Vec<Option<Frame>>,
-  /// A texture of no color, for the objects that show no picture.
+  /// A texture of no color for objects with no picture.
   unshown: wgpu::BindGroup,
   /// The parts of that target where the picture is new.
   ///

@@ -233,9 +233,9 @@ struct Canvas {
   size: [u32; 2],
   texture: wgpu::Texture,
   view: wgpu::TextureView,
-  /// The texture without its sRGB encoding, for the flat shapes to be drawn on.
+  /// The texture without its sRGB encoding.
   ///
-  /// The shapes' colors are blended there as they are to look.
+  /// The flat shapes are drawn on it, with their colors blended as they are to look.
   over: wgpu::TextureView,
   /// The frame's pixels once it is drawn, in rows of `row` bytes.
   read: wgpu::Buffer,

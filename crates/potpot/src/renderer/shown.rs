@@ -1,4 +1,6 @@
-//! The pictures objects show, each drawn into a texture of its own.
+//! The pictures objects show.
+//!
+//! Each is drawn into a texture of its own.
 
 use std::sync::Arc;
 
@@ -20,9 +22,10 @@ pub(super) const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// Where an object's picture lies on the scene's picture.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Frame {
-  /// The pixels of the scene's picture the object is seen in, and one more on every side.
+  /// The pixels of the scene's picture the object is seen in.
   ///
-  /// They are `[left, top, width, height]`, and the picture's texture is as large.
+  /// They reach one pixel past the object on every side. They are `[left, top, width, height]`,
+  /// and the picture's texture is as large.
   pub(super) place: [u32; 4],
   /// The way the picture's points land on the texture.
   mapping: Mapping,
@@ -71,7 +74,7 @@ impl Frame {
     })
   }
 
-  /// Returns the way the scene shader finds the texel of the picture at a point.
+  /// Returns how the scene shader finds a point's texel.
   ///
   /// The point is in the view's clip space, and the scene's picture is `size` pixels. The
   /// texel is the point's x and y times the first two, plus the last two.
@@ -98,7 +101,7 @@ pub(super) struct Shown {
   layers: Vec<Arc<Flat>>,
   pub(super) frame: Frame,
   pub(super) texture: wgpu::Texture,
-  /// The texture, for the scene pass and the bounce pass to read.
+  /// The texture, bound for the scene and bounce passes.
   pub(super) group: wgpu::BindGroup,
   drawing: Drawing,
 }
@@ -179,7 +182,9 @@ impl Painter<'_> {
   }
 }
 
-/// Returns a bind group that holds a picture's texture for the scene pass and the bounce pass.
+/// Returns a bind group holding a picture's texture.
+///
+/// The scene pass and the bounce pass read the texture through it.
 pub(super) fn bound(
   device: &wgpu::Device,
   layout: &wgpu::BindGroupLayout,

@@ -134,7 +134,9 @@ pub(super) struct Layouts {
   pub(super) accumulate: wgpu::BindGroupLayout,
   /// The count of samples in each pixel's mean, for the scene pass to number its sample by.
   pub(super) counted: wgpu::BindGroupLayout,
-  /// The picture of the object being drawn, for the scene pass and the bounce pass.
+  /// The picture of the object being drawn.
+  ///
+  /// The scene pass and the bounce pass read it.
   pub(super) picture: wgpu::BindGroupLayout,
   /// The picture alone, for the glow pass to read.
   pub(super) glow: wgpu::BindGroupLayout,

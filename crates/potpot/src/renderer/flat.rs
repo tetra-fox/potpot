@@ -130,17 +130,21 @@ fn alike(one: &Shape, other: &Shape) -> bool {
   bytemuck::bytes_of(&Corner::of(one)) == bytemuck::bytes_of(&Corner::of(other))
 }
 
-/// Returns whether two lists of shapes are drawn alike, shape by shape.
+/// Returns whether two lists of shapes are drawn alike.
+///
+/// They are compared shape by shape.
 pub(crate) fn all_alike(shapes: &[Shape], others: &[Shape]) -> bool {
   shapes.len() == others.len() && (shapes.iter().zip(others)).all(|(one, other)| alike(one, other))
 }
 
-/// The way the shapes' points land on the pixels of their place.
+/// The way shapes land on the pixels of their place.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Mapping {
   /// The pixels to a point, across and down.
   pub(crate) scale: [f32; 2],
-  /// The pixel the panel's top left lands on, from the place's top left.
+  /// The pixel the panel's top left lands on.
+  ///
+  /// It is counted from the place's top left.
   pub(crate) shift: [f32; 2],
   /// Whether the edges of lines and spans are left rough.
   ///
@@ -149,7 +153,9 @@ pub(crate) struct Mapping {
 }
 
 impl Mapping {
-  /// Returns the mapping of a panel of `size` points over the whole of a place.
+  /// Returns the mapping of a panel over a whole place.
+  ///
+  /// `size` is the panel's width and height in points.
   fn over(size: Point, place: [u32; 4]) -> Self {
     Self {
       scale: [0, 1].map(|axis| place[axis + 2] as f32 / size[axis]),
@@ -162,7 +168,7 @@ impl Mapping {
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Pod, Zeroable)]
 struct Options {
-  /// The pixels to a point, then the pixel the panel's top left lands on.
+  /// The scale and then the shift of a [`Mapping`].
   mapping: [f32; 4],
   /// The width and height of the shapes' place in pixels.
   pixels: [f32; 2],
@@ -194,7 +200,9 @@ pub(crate) struct Pipeline {
   layout: wgpu::BindGroupLayout,
 }
 
-/// What one list of shapes is drawn from: its corners and its options.
+/// The buffers one list of shapes is drawn from.
+///
+/// They hold its corners and its options.
 #[derive(Debug)]
 pub(crate) struct Drawing {
   options: wgpu::Buffer,
@@ -280,7 +288,9 @@ impl Pipeline {
     Self { pipeline, layout }
   }
 
-  /// Creates a drawing with no shapes, to be drawn by this pipeline.
+  /// Creates a drawing with no shapes.
+  ///
+  /// It is drawn by this pipeline.
   pub(crate) fn drawing(&self, device: &wgpu::Device) -> Drawing {
     let options = device.create_buffer(&wgpu::BufferDescriptor {
       label: Some("potpot flat"),
@@ -355,7 +365,7 @@ impl Pipeline {
 }
 
 impl Drawing {
-  /// Takes the options the shapes are drawn with next and the place they go on.
+  /// Takes the options and place of the next shapes.
   fn set_options(&mut self, queue: &wgpu::Queue, options: Options, place: [u32; 4]) {
     self.place = place;
     if options != self.held_options {
@@ -380,7 +390,7 @@ impl Drawing {
     self.count = corners.len() as u32;
   }
 
-  /// Takes shapes and the way they are drawn on the place they go on.
+  /// Takes the next shapes, their mapping and their place.
   ///
   /// `place` is `[left, top, width, height]` in the pixels of the target the drawing is drawn
   /// on, and has to lie on it.
@@ -397,7 +407,7 @@ impl Drawing {
   }
 }
 
-/// The GPU resources that drawing [`Flat`] shapes over a panel takes.
+/// The GPU resources for drawing [`Flat`] shapes on a panel.
 ///
 /// The shapes are drawn with their edges smoothed, in colors blended over what the target
 /// shows as they are to look, as a browser blends them. [`FlatRenderer::prepare`] takes the

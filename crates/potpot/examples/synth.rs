@@ -498,7 +498,7 @@ struct Synth {
   targets: Vec<Option<Target>>,
   /// Everything that never moves or changes.
   fixed: Drawn,
-  /// The place of each screen's face among the objects that never move.
+  /// The index of each screen's face in `fixed`.
   ///
   /// They are the scope's, the response's and the envelope's.
   faces: [usize; 3],

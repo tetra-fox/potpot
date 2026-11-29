@@ -297,9 +297,10 @@ pub fn dot_at(dots: &[[f32; 2]], at: [f32; 2], reach: f32) -> Option<usize> {
     .rposition(|dot| (at[0] - dot[0]).hypot(at[1] - dot[1]) <= reach)
 }
 
-/// A layer of a screen's picture, kept with the source it was drawn from.
+/// A layer of a screen's picture and its source.
 ///
-/// It is drawn again only when it is shown from a source that differs. So a frame with the same
+/// The source is what the layer was drawn from. The layer is drawn again only when it is shown
+/// from a source that differs. So a frame with the same
 /// pictures hands the renderer the same layers, which it draws nothing of.
 pub struct Picture<Source> {
   source: Option<Source>,

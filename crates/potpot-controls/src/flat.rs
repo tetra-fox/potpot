@@ -382,7 +382,9 @@ mod tests {
     assert_ne!(joins(&gentle, 5.0)[0][1], [0.0, 0.0]);
   }
 
-  /// Returns the ends and joins of each line a dashed curve is drawn as.
+  /// Returns the lines of a dashed curve.
+  ///
+  /// Each is its two ends and then its two joins.
   fn dashes(points: &[Point], weight: f32, length: f32, gap: f32) -> Vec<[Point; 4]> {
     let mut flat = Flat::default();
     flat.dashed(points, weight, Dashes { length, gap }, [1.0; 4]);
