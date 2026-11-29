@@ -300,8 +300,8 @@ pub fn dot_at(dots: &[[f32; 2]], at: [f32; 2], reach: f32) -> Option<usize> {
 /// A layer of a screen's picture and its source.
 ///
 /// The source is what the layer was drawn from. The layer is drawn again only when it is shown
-/// from a source that differs. So a frame with the same
-/// pictures hands the renderer the same layers, which it draws nothing of.
+/// from a source that differs. So a frame with the same pictures hands the renderer the same
+/// layers, which it draws nothing of.
 pub struct Picture<Source> {
   source: Option<Source>,
   layer: Arc<Flat>,
