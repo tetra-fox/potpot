@@ -6,7 +6,7 @@ use glam::{Mat4, Vec2, Vec3};
 use potpot_controls::flat::Flat;
 
 use super::damage;
-use super::flat::{Drawing, Mapping, Pipeline};
+use super::flat::{Drawing, Mapping, Pipeline, all_alike};
 use crate::scene::Object;
 
 /// The format of a picture's texture.
@@ -84,10 +84,12 @@ impl Frame {
 
 /// Returns whether two lists of layers show the same picture.
 ///
-/// Layers that are one allocation are the same without their shapes being compared.
+/// Layers that are one allocation are the same without their shapes being compared. Others are
+/// the same if their shapes are drawn alike.
 pub(super) fn same(layers: &[Arc<Flat>], others: &[Arc<Flat>]) -> bool {
   layers.len() == others.len()
-    && (layers.iter().zip(others)).all(|(one, other)| Arc::ptr_eq(one, other) || one == other)
+    && (layers.iter().zip(others))
+      .all(|(one, other)| Arc::ptr_eq(one, other) || all_alike(one.shapes(), other.shapes()))
 }
 
 /// An object's picture, drawn into a texture.
@@ -192,4 +194,21 @@ pub(super) fn bound(
       resource: wgpu::BindingResource::TextureView(&view),
     }],
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn layers_made_again_with_a_nan_in_them_show_the_same_picture() {
+    let layer = |color| {
+      let mut flat = Flat::default();
+      flat.line([0.0, f32::NAN], [10.0, 0.0], 1.0, color);
+      Arc::new(flat)
+    };
+    // a scene is built afresh each frame, and a picture that holds a NaN still settles
+    assert!(same(&[layer([1.0; 4])], &[layer([1.0; 4])]));
+    assert!(!same(&[layer([1.0; 4])], &[layer([0.5; 4])]));
+  }
 }

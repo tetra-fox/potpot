@@ -122,6 +122,19 @@ impl Corner {
   }
 }
 
+/// Returns whether two shapes are drawn alike.
+///
+/// They are compared by the bytes the GPU is sent for them, so that a shape holding a NaN is
+/// drawn alike with itself.
+fn alike(one: &Shape, other: &Shape) -> bool {
+  bytemuck::bytes_of(&Corner::of(one)) == bytemuck::bytes_of(&Corner::of(other))
+}
+
+/// Returns whether two lists of shapes are drawn alike, shape by shape.
+pub(crate) fn all_alike(shapes: &[Shape], others: &[Shape]) -> bool {
+  shapes.len() == others.len() && (shapes.iter().zip(others)).all(|(one, other)| alike(one, other))
+}
+
 /// The way the shapes' points land on the pixels of their place.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Mapping {
@@ -446,7 +459,7 @@ impl FlatRenderer {
   ) {
     let options = Options::new(Mapping::over(size, place), place);
     self.drawing.set_options(queue, options, place);
-    if *flat != self.held {
+    if !all_alike(flat.shapes(), self.held.shapes()) {
       self.drawing.set_shapes(device, queue, flat.shapes());
       self.held.clone_from(flat);
     }
@@ -478,17 +491,17 @@ const TOGETHER: f32 = 16.0;
 /// between them in each, and so are those between them at the same place in lists as long.
 fn differing(before: &[Shape], now: &[Shape], options: &Options) -> Vec<[u32; 4]> {
   let starts = (before.iter().zip(now))
-    .take_while(|(before, now)| before == now)
+    .take_while(|(before, now)| alike(before, now))
     .count();
   let (before, now) = (&before[starts..], &now[starts..]);
   let ends = (before.iter().rev().zip(now.iter().rev()))
-    .take_while(|(before, now)| before == now)
+    .take_while(|(before, now)| alike(before, now))
     .count();
   let (before, now) = (&before[..before.len() - ends], &now[..now.len() - ends]);
-  let alike = |index: usize| before.len() == now.len() && before[index] == now[index];
+  let in_place = |index: usize| before.len() == now.len() && alike(&before[index], &now[index]);
   let differing = (before.iter().enumerate())
     .chain(now.iter().enumerate())
-    .filter(|(index, _)| !alike(*index));
+    .filter(|(index, _)| !in_place(*index));
   let around = |one: [f32; 4], other: [f32; 4]| {
     [
       one[0].min(other[0]),
@@ -663,6 +676,19 @@ mod tests {
       many.line([across, 20.0], [across, 30.0], 1.0, ink);
     }
     assert_eq!(differing(&[], many.shapes(), &options).len(), 1);
+  }
+
+  #[test]
+  fn shapes_with_a_nan_in_them_do_not_differ_from_themselves() {
+    let place = [0, 0, 200, 100];
+    let options = Options::new(Mapping::over([100.0, 50.0], place), place);
+    let mut flat = Flat::default();
+    flat.line([20.0, f32::NAN], [30.0, 10.0], 2.0, [1.0; 4]);
+    flat.rect([0.0, 0.0], [f32::NAN, 50.0], [1.0; 4]);
+    assert_eq!(
+      differing(flat.shapes(), flat.clone().shapes(), &options),
+      [[0; 4]; 0]
+    );
   }
 
   #[test]
