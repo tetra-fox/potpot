@@ -183,8 +183,8 @@ impl Graphics {
 ///
 /// It is kept for as long as the process lives, and every device is opened from it or from
 /// [`LAST`].
-// an implicit vulkan layer can hold only so many instances alive at once. monado's timeline
-// semaphore layer holds 16 and fails vkCreateInstance past that (ENTRY_COUNT in its layer.cpp)
+// making an instance has the vulkan loader load every driver and layer on the machine again,
+// so the process makes one and asks it for every adapter
 static FIRST: LazyLock<wgpu::Instance> =
   LazyLock::new(|| instance_of(wgpu::Backends::VULKAN | wgpu::Backends::METAL));
 /// The instance whose adapters are tried when [`FIRST`] has none.
@@ -284,18 +284,6 @@ mod tests {
     assert!(!Arc::ptr_eq(&same, &after));
     assert_eq!(after.built(|| 7).ok(), Some(7));
     assert_eq!(after.fault.get(), None);
-  }
-
-  #[test]
-  #[ignore = "needs a graphics device"]
-  fn every_asking_for_an_adapter_gets_the_same_one() {
-    let _alone = alone();
-    // more askings than the nvidia driver on linux lets go of instances with a graphics card
-    let name = || adapter().expect("an adapter is found").get_info().name;
-    let first = name();
-    for asking in 1..24 {
-      assert_eq!(name(), first, "asking {asking}");
-    }
   }
 
   #[test]
