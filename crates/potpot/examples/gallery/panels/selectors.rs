@@ -6,7 +6,9 @@ use potpot::glam::{Mat4, Vec3};
 use potpot::parts::{Arrow, Selector, Stepper};
 use potpot::{Look, Material, Scene};
 
-use super::{BLACK, Catalog, KEY_LETTERS, SEAT, at, button_rubber, dim, key, key_ink, lettering};
+use super::{
+  AMBER, BLACK, Catalog, KEY_LETTERS, SEAT, at, button_rubber, dim, key, key_ink, lettering,
+};
 
 /// Returns selectors and steppers on a dark panel.
 ///
@@ -52,7 +54,6 @@ pub(super) fn selectors(look: Look) -> Scene {
     ("STEPPER", 56.0, "8", None),
     ("WIDE STEPPER", 112.0, "16 VOICES", Some(Arrow::On)),
   ];
-  let amber = Vec3::new(1.0, 0.66, 0.14);
   for ((name, width, value, held), cell) in steppers.into_iter().zip(&cells[3..5]) {
     let stepper = Stepper::new(width, 24.0, 7.0);
     let (x, y) = (cell.middle.x, cell.middle.y);
@@ -65,7 +66,7 @@ pub(super) fn selectors(look: Look) -> Scene {
     );
     // the value lit on the glass, as a display shows it
     let shown = Mat4::from_translation(Vec3::new(x, y, 0.4));
-    build.put(lettering(value, 10.0), shown, Material::lamp(amber));
+    build.put(lettering(value, 10.0), shown, Material::lamp(AMBER));
     let (body, seat) = (Arc::new(stepper.body()), Arc::new(stepper.seat(2.0)));
     let signs = stepper.signs().map(Arc::new);
     for (arrow, sign) in [Arrow::Back, Arrow::On].into_iter().zip(&signs) {

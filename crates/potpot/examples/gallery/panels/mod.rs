@@ -254,6 +254,9 @@ fn dim() -> Light {
   }
 }
 
+/// The amber that keys and displays light in.
+const AMBER: Vec3 = Vec3::new(1.0, 0.66, 0.14);
+
 /// The height of the lettering on a key.
 const KEY_LETTERS: f32 = 6.5;
 
@@ -271,8 +274,7 @@ fn rubber() -> Material {
 ///
 /// It is lit evenly and low, so that no hot middle or bloom covers the ink on it.
 fn key(chosen: bool) -> Material {
-  let amber = Vec3::new(1.0, 0.66, 0.14);
-  rubber().lit(amber, if chosen { 0.35 } else { 0.0 }, 0.0)
+  rubber().lit(AMBER, if chosen { 0.35 } else { 0.0 }, 0.0)
 }
 
 /// Returns the ink that lettering on a key is printed in.
