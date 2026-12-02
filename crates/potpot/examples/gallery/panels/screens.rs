@@ -11,8 +11,9 @@ use potpot::{Look, Material, Scene};
 use potpot_controls::axis::Axis;
 use potpot_controls::flat::{Dashes, Flat};
 use potpot_controls::response::{self, Band, Kind};
+use potpot_panel::Plot;
 
-use super::shared::{self, GRID, Plot};
+use super::shared::{self, GRID};
 use super::{BLACK, Catalog, dim, on_panel_point};
 
 /// The sample rate the curve is drawn for, in hertz.
@@ -88,7 +89,7 @@ fn equalizer(flat: &mut Flat, plot: Plot) {
 ///
 /// Dashed curves above and below the trace follow its height as it falls.
 fn scope(flat: &mut Flat, plot: Plot) {
-  plot.divide(flat, 8, 4);
+  plot.divide(flat, 8, 4, GRID);
   // how far a wave of one reaches from the middle as the note dies away
   let height = |time: f32| 0.34 * (-time * 2.6).exp();
   let dashes = Dashes {
@@ -120,7 +121,7 @@ fn scope(flat: &mut Flat, plot: Plot) {
 /// The stages are a curve over the region under it, with a dashed line down from each place
 /// one stage gives way to the next.
 fn envelope(flat: &mut Flat, plot: Plot) {
-  plot.divide(flat, 8, 4);
+  plot.divide(flat, 8, 4, GRID);
   // where each stage ends across the plot, and how high: attack, decay, sustain, release
   let stages = [
     [0.0, 0.0],
