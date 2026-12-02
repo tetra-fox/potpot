@@ -23,6 +23,7 @@ expect_used = "deny"
 
 [workspace.dependencies]
 glam = "0.30"
+nice-plug = "0.4.2"
 potpot = { path = "crates/potpot" }
 potpot-controls = { path = "crates/potpot-controls" }
 wgpu = { version = "27", default-features = false, features = ["std", "wgsl"] }

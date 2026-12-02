@@ -22,4 +22,4 @@ potpot.workspace = true
 # own has no use for and the nice-plug feature adds
 potpot-window = { path = "../potpot-window", default-features = false }
 # the parameters of the plugin a panel is the editor of
-nice-plug = { version = "0.4.2", optional = true }
+nice-plug = { workspace = true, optional = true }

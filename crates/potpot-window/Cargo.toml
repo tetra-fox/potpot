@@ -19,7 +19,7 @@ nice-plug = ["dep:nice-plug"]
 # draws the flat shapes over what the skin draws
 potpot.workspace = true
 potpot-controls.workspace = true
-nice-plug = { version = "0.4.2", optional = true }
+nice-plug = { workspace = true, optional = true }
 # the window, which the panel is put in and its input comes from
 baseview = "0.4.2"
 # the system's clipboard, which baseview only writes and only on macos. without its default
