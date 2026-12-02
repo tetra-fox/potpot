@@ -1,6 +1,5 @@
 //! The bake of the texture sets a material can be drawn with.
 
-use std::fmt::Write as _;
 use std::path::Path;
 
 use glam::{Vec2, Vec3};
@@ -478,15 +477,15 @@ fn encode(linear: f32) -> f32 {
 
 /// Returns the Rust source that names the maps and holds the sets' means.
 fn generated_source(mips: usize, color: &[Vec3], roughness: &[f32]) -> String {
-  let mut sets = String::new();
-  for (index, (name, source)) in SETS.iter().enumerate() {
-    let made = match source {
-      Source::Photo { id, .. } => format!("ambientCG's {id}"),
-      Source::Hammered => "the bake's hammered paint".to_string(),
-    };
-    writeln!(sets, "/// The place of {made} among the sets.").expect("a string takes any write");
-    writeln!(sets, "pub(super) const {name}: u32 = {index};").expect("a string takes any write");
-  }
+  let sets: String = (SETS.iter().enumerate())
+    .map(|(index, (name, source))| {
+      let made = match source {
+        Source::Photo { id, .. } => format!("ambientCG's {id}"),
+        Source::Hammered => "the bake's hammered paint".to_string(),
+      };
+      format!("/// The place of {made} among the sets.\npub(super) const {name}: u32 = {index};\n")
+    })
+    .collect();
   let listed = |numbers: &[f32]| {
     let numbers: Vec<String> = numbers.iter().map(|number| format!("{number:?}")).collect();
     numbers.join(", ")

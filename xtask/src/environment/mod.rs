@@ -5,7 +5,6 @@ mod harmonics;
 mod shared_exponent;
 
 use std::f32::consts::PI;
-use std::fmt::Write as _;
 use std::path::Path;
 
 use glam::{Mat3, Quat, Vec3};
@@ -52,8 +51,9 @@ pub fn bake(root: &Path) -> Result<(), String> {
   let source = root.join(SOURCE);
   let bytes = std::fs::read(&source).map_err(|error| format!("{}: {error}", source.display()))?;
   let picture = hdr::read(&bytes).map_err(|error| format!("{}: {error}", source.display()))?;
-  let patch = key_patch(&picture);
-  let studio = Studio::new(&picture, &patch);
+  let in_source = |error: String| format!("{}: {error}", source.display());
+  let patch = key_patch(&picture).map_err(in_source)?;
+  let studio = Studio::new(&picture, &patch).map_err(in_source)?;
 
   // the softbox and the rest of the studio apart, so that the key light's shadow can take the
   // softbox out of what a shadowed surface mirrors and leave the rest
@@ -144,7 +144,11 @@ impl<'a> Studio<'a> {
   /// turned around the way to the key light until a face seen square on mirrors
   /// [`FACE_LIGHT`]. Of the turns that do, the one with the darkest floor is taken, since the
   /// sides of things mirror the floor.
-  fn new(picture: &'a Picture, patch: &'a Patch) -> Self {
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if no turn mirrors [`FACE_LIGHT`] on a face seen square on.
+  fn new(picture: &'a Picture, patch: &'a Patch) -> Result<Self, String> {
     let toward = Vec3::from_array(DEFAULT_TOWARD).normalize();
     let lying = Mat3::from_cols(Vec3::X, Vec3::Z, Vec3::NEG_Y);
     let middle = lying * patch.middle;
@@ -184,13 +188,13 @@ impl<'a> Studio<'a> {
     let (turn, _, _) = turns
       .filter(|&(_, face, _)| (face - FACE_LIGHT).abs() <= FACE_SLACK)
       .min_by(|a, b| a.2.total_cmp(&b.2))
-      .expect("some turn of the studio gives a face seen square on its light");
-    Self {
+      .ok_or("no turn of the studio gives a face seen square on its light")?;
+    Ok(Self {
       picture,
       patch,
       turn,
       scale,
-    }
+    })
   }
 
   /// Returns the light of a part of the studio from a way out of the panel's space.
@@ -220,7 +224,11 @@ impl<'a> Studio<'a> {
 /// The picture is averaged over cells to find it, so that a lone hot pixel does not pass for a
 /// light. The patch is every cell joined to the brightest that is at least [`PATCH_EDGE`] as
 /// bright.
-fn key_patch(picture: &Picture) -> Patch {
+///
+/// # Errors
+///
+/// Returns an error if the picture is smaller than a cell.
+fn key_patch(picture: &Picture) -> Result<Patch, String> {
   let (across, down) = (picture.width / CELL, picture.height / CELL);
   let luminance = |light: Vec3| light.dot(Vec3::new(0.2126, 0.7152, 0.0722));
   let cells: Vec<f32> = (0..across * down)
@@ -238,7 +246,9 @@ fn key_patch(picture: &Picture) -> Patch {
     .copied()
     .enumerate()
     .max_by(|a, b| a.1.total_cmp(&b.1))
-    .expect("the picture has cells");
+    .ok_or(format!(
+      "the picture is smaller than a cell of {CELL} pixels"
+    ))?;
   let mut in_patch = vec![false; cells.len()];
   let mut open = vec![brightest];
   in_patch[brightest] = true;
@@ -285,13 +295,13 @@ fn key_patch(picture: &Picture) -> Patch {
       picture.pixels[index] * feathered(away, widest) * out.dot(middle).max(0.0) * angle
     })
     .sum();
-  Patch {
+  Ok(Patch {
     inside,
     middle,
     irradiance,
     widest,
     kept: luminance(irradiance) / luminance(feathered_irradiance),
-  }
+  })
 }
 
 /// Returns each pixel of a latitude-longitude picture, its way out and its solid angle.
@@ -344,11 +354,12 @@ fn sampled(picture: &Picture, out: Vec3, kept: impl Fn(usize) -> bool) -> Vec3 {
 
 /// Returns the Rust source of the baked studio.
 fn generated_source(diffuse: &[Vec3; 9]) -> String {
-  let mut harmonics = String::new();
-  for coefficient in diffuse {
-    let [r, g, b] = coefficient.to_array();
-    writeln!(harmonics, "  [{r:?}, {g:?}, {b:?}],").expect("a string takes any write");
-  }
+  let harmonics: String = (diffuse.iter())
+    .map(|coefficient| {
+      let [r, g, b] = coefficient.to_array();
+      format!("  [{r:?}, {g:?}, {b:?}],\n")
+    })
+    .collect();
   format!(
     "//! The studio the panel is lit by, as `cargo xtask env` bakes it.\n\
      //!\n\
