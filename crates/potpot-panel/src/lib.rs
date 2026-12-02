@@ -114,13 +114,15 @@ pub struct Style {
   pub ink: Material,
   /// The materials of a knob's body and of its line.
   pub knob: [Material; 2],
-  /// The angle a knob turns through over its parameter's whole turn, in radians.
+  /// The angle in radians a knob turns through.
+  ///
+  /// The knob turns through it over its parameter's whole turn.
   pub sweep: f32,
-  /// Where a label's middle is from its part's middle, in points.
+  /// A label's middle from its part's middle, in points.
   pub label_offset: Vec2,
   /// The height of a label's letters in points.
   pub label_tall: f32,
-  /// Where a readout's middle is from its part's middle, in points.
+  /// A readout's middle from its part's middle, in points.
   pub readout_offset: Vec2,
   /// Half the size of a readout's glass in points.
   pub readout_half: Vec2,
@@ -156,7 +158,7 @@ pub struct Style {
   pub surface: Material,
   /// The material of the frame around a selector's keys.
   pub selector: Material,
-  /// The materials of a keybed's white keys and of its black keys.
+  /// The materials of white keys and of black keys.
   pub keys: [Material; 2],
   /// The color a key is lit in while its note is down.
   pub played: Vec3,
