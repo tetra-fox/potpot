@@ -24,10 +24,13 @@ use crate::skin::{Gpu, Skin};
 
 /// One of a panel's controls bound to one of the plugin's parameters.
 ///
-/// The panel's parameters are the bound ones in the order of the editor's `bound`, so the
-/// control and its parameter are at the same place. `touch` and `wheel` name any other parameter
-/// by the place of the [`Bound`] it is bound in, and a skin gives a control no place on the
-/// panel where only the parameter is wanted.
+/// The panel's parameters are the bound ones in the order of the editor's `bound`. With
+/// [`Editor::new`] the control and its parameter are at the same place. `touch` and `wheel` name
+/// any other parameter by the place of the [`Bound`] it is bound in, and a skin gives a control
+/// no place on the panel where only the parameter is wanted.
+///
+/// With [`Editor::with_controls`] the controls are given apart, and a [`Bound`] gives its
+/// parameter and `step` alone.
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Bound {
@@ -107,7 +110,7 @@ impl Bound {
 /// A parameter together with the object it is part of.
 ///
 /// Holding the object is what makes the parameter safe to reach. The pointer is into
-/// `_params`: [`Editor::new`] lets nothing else be bound. `_params` is held here, so the
+/// `_params`: an [`Editor`] lets nothing else be bound. `_params` is held here, so the
 /// parameter is alive for as long as this is, wherever this has been handed on to: the
 /// window's thread, a closure still waiting to be called, a clone of one.
 #[derive(Clone)]
@@ -170,9 +173,12 @@ impl Held {
 #[derive(Clone, Copy, Debug)]
 #[non_exhaustive]
 pub struct Misbound {
-  /// The place among the panel's controls of the first at fault.
+  /// The place of the first at fault.
+  ///
+  /// The place is among the panel's parameters for [`Fault::Outside`], and among its controls
+  /// otherwise. With [`Editor::new`] the two are the same.
   pub control: usize,
-  /// The fault of that control.
+  /// The fault at that place.
   pub fault: Fault,
 }
 
@@ -184,8 +190,8 @@ pub enum Fault {
   Outside,
   /// A parameter it names is not another of the panel's.
   ///
-  /// Its `touch` or `wheel` names a place past the last [`Bound`], or a parameter the control
-  /// turns already.
+  /// Its own parameter, `touch` or `wheel` names a place past the last [`Bound`], or two of them
+  /// name the same parameter.
   NotAnother,
 }
 
@@ -195,7 +201,7 @@ impl fmt::Display for Misbound {
     match fault {
       Fault::Outside => write!(
         f,
-        "control {control} of the panel is bound to a parameter outside the plugin's own"
+        "parameter {control} of the panel is outside the plugin's own"
       ),
       Fault::NotAnother => write!(
         f,
@@ -252,6 +258,7 @@ pub struct Editor<S> {
   params: Arc<dyn Params>,
   settings: Settings,
   bound: Vec<Bound>,
+  controls: Vec<Control>,
   remembered: Arc<Remembered>,
   shared: Arc<Shared>,
   skin: Arc<dyn Fn(&Gpu) -> S + Send + Sync>,
@@ -262,6 +269,7 @@ impl<S> fmt::Debug for Editor<S> {
     f.debug_struct("Editor")
       .field("settings", &self.settings)
       .field("bound", &self.bound)
+      .field("controls", &self.controls)
       .finish_non_exhaustive()
   }
 }
@@ -285,18 +293,53 @@ impl<S: Skin> Editor<S> {
     remembered: Remembered,
     skin: impl Fn(&Gpu) -> S + Send + Sync + 'static,
   ) -> Result<Self, Misbound> {
+    let controls = (bound.iter().enumerate())
+      .map(|(place, bound)| bound.control(place))
+      .collect();
+    Self::with_controls(params, settings, bound, controls, remembered, skin)
+  }
+
+  /// Creates an editor for a panel with controls of its own, bound to `params`.
+  ///
+  /// `bound` binds the panel's parameters, in the panel's order, to parameters of `params`.
+  /// Each of `controls` names its parameters by their places in `bound`, so that two controls
+  /// can turn one parameter and a parameter can have none. `skin` makes the panel's look each
+  /// time the editor is opened.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if one of `bound` is a parameter outside `params`' own.
+  ///
+  /// Returns an error if a control names a place past the last of `bound`, or names one
+  /// parameter twice.
+  pub fn with_controls(
+    params: Arc<dyn Params>,
+    settings: Settings,
+    bound: Vec<Bound>,
+    controls: Vec<Control>,
+    remembered: Remembered,
+    skin: impl Fn(&Gpu) -> S + Send + Sync + 'static,
+  ) -> Result<Self, Misbound> {
     let ours: Vec<ParamPtr> = (params.param_map().into_iter())
       .map(|(_, param, _)| param)
       .collect();
-    let fault = (bound.iter().enumerate()).find_map(|(control, one)| {
-      let fault = if !ours.contains(&one.param) {
+    // the parameter and the control at each place are checked in turn, so that the first at
+    // fault is told whichever its fault
+    let fault = (0..bound.len().max(controls.len())).find_map(|place| {
+      let fault = if bound
+        .get(place)
+        .is_some_and(|one| !ours.contains(&one.param))
+      {
         Fault::Outside
-      } else if !one.control(control).fits(bound.len()) {
+      } else if (controls.get(place)).is_some_and(|control| !control.fits(bound.len())) {
         Fault::NotAnother
       } else {
         return None;
       };
-      Some(Misbound { control, fault })
+      Some(Misbound {
+        control: place,
+        fault,
+      })
     });
     match fault {
       Some(fault) => Err(fault),
@@ -304,6 +347,7 @@ impl<S: Skin> Editor<S> {
         params,
         settings,
         bound,
+        controls,
         remembered: Arc::new(remembered),
         shared: Arc::default(),
         skin: Arc::new(skin),
@@ -328,9 +372,13 @@ impl<S: Skin> Editor<S> {
         Param::new(dial, move || held.value(), || {}, |_| {}, || {})
       })
       .collect();
-    picture(&self.settings, params, self.controls(), scale, |gpu| {
-      (self.skin)(gpu)
-    })
+    picture(
+      &self.settings,
+      params,
+      self.controls.clone(),
+      scale,
+      |gpu| (self.skin)(gpu),
+    )
   }
 }
 
@@ -341,13 +389,6 @@ impl<S> Editor<S> {
       _params: Arc::clone(&self.params),
       param: bound.param,
     }
-  }
-
-  /// Returns the panel's controls, each on the parameter bound at its own place.
-  fn controls(&self) -> Vec<Control> {
-    (self.bound.iter().enumerate())
-      .map(|(place, bound)| bound.control(place))
-      .collect()
   }
 }
 
@@ -399,7 +440,7 @@ impl<S: Skin> nice_plug::editor::Editor for Editor<S> {
     let opened = open(
       self.settings.clone(),
       params,
-      self.controls(),
+      self.controls.clone(),
       opening,
       move |gpu| skin(gpu),
     )?;
@@ -601,7 +642,9 @@ mod tests {
   use potpot_controls::furniture::{GripLook, MenuLook};
   use potpot_controls::interaction::{Drag, Target};
 
-  use super::{Arc, Bound, Fault, Gpu, Held, Misbound, Readout, Remembered, Settings, Skin, Touch};
+  use super::{
+    Arc, Bound, Control, Fault, Gpu, Held, Misbound, Readout, Remembered, Settings, Skin, Touch,
+  };
   use crate::feed::Feed;
   use crate::notes::Notes;
   use crate::skin::View;
@@ -635,8 +678,8 @@ mod tests {
     }
   }
 
-  fn editor(params: Arc<Two>, bound: Vec<Bound>) -> Result<super::Editor<Blank>, Misbound> {
-    let settings = Settings {
+  fn settings() -> Settings {
+    Settings {
       title: String::new(),
       size: [200.0, 100.0],
       scales: [1.0, 2.0],
@@ -646,12 +689,26 @@ mod tests {
       grip: GripLook::default(),
       feed: Feed::default(),
       notes: Notes::new(),
-    };
-    let remembered = Remembered {
+    }
+  }
+
+  fn remembered() -> Remembered {
+    Remembered {
       get: Box::new(|| 1.0),
       set: Box::new(|_| {}),
-    };
-    super::Editor::new(params, settings, bound, remembered, |_| Blank)
+    }
+  }
+
+  fn editor(params: Arc<Two>, bound: Vec<Bound>) -> Result<super::Editor<Blank>, Misbound> {
+    super::Editor::new(params, settings(), bound, remembered(), |_| Blank)
+  }
+
+  fn with_controls(
+    params: Arc<Two>,
+    bound: Vec<Bound>,
+    controls: Vec<Control>,
+  ) -> Result<super::Editor<Blank>, Misbound> {
+    super::Editor::with_controls(params, settings(), bound, controls, remembered(), |_| Blank)
   }
 
   #[test]
@@ -705,6 +762,34 @@ mod tests {
     let refused = editor(Arc::clone(&params), vec![wheeled, outside])
       .expect_err("both controls are bound wrongly");
     assert_eq!((refused.control, refused.fault), (0, Fault::NotAnother));
+  }
+
+  #[test]
+  fn given_controls_name_the_bound_parameters_by_place() {
+    let (ours, theirs) = (Two::new(), Two::new());
+    let readout = Readout::new(4);
+    let bound = vec![
+      Bound::new(&ours.first, readout),
+      Bound::new(&ours.second, readout),
+    ];
+    // two controls on the first parameter, the second wheeled by the other, and none on it
+    let mut wheeled = Control::new(0, readout);
+    wheeled.wheel = Some(1);
+    let two = vec![Control::new(0, readout), wheeled];
+    assert!(with_controls(Arc::clone(&ours), bound.clone(), two).is_ok());
+    // a control on a place past the last bound
+    let past = vec![Control::new(0, readout), Control::new(2, readout)];
+    let refused = with_controls(Arc::clone(&ours), bound.clone(), past)
+      .expect_err("a control past the last bound is refused");
+    assert_eq!((refused.control, refused.fault), (1, Fault::NotAnother));
+    // another plugin's parameter that no control is on, which nothing here keeps alive
+    let outside = vec![
+      Bound::new(&ours.first, readout),
+      Bound::new(&theirs.second, readout),
+    ];
+    let refused = with_controls(Arc::clone(&ours), outside, vec![Control::new(0, readout)])
+      .expect_err("a parameter of another plugin is refused");
+    assert_eq!((refused.control, refused.fault), (1, Fault::Outside));
   }
 
   #[test]
