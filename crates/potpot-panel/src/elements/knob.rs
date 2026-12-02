@@ -14,10 +14,14 @@ impl<P> Panel<P> {
   ///
   /// The knob's middle is at `at`. It turns through [`parts::KNOB_SWEEP`] over the parameter's
   /// whole turn, and its body and line take [`Style::knob`](crate::Style::knob).
+  ///
+  /// # Panics
+  ///
+  /// Panics if `parameter` is not one of this panel's.
   pub fn knob(&mut self, parameter: Parameter, at: impl Into<Vec2>, knob: Knob) -> Placed<'_, P> {
     let at = at.into();
     let readout = Readout::new(self.style.readout_room);
-    let control = self.push_control(Control::new(parameter.place(), readout));
+    let control = self.push_control(Control::new(self.place_of(parameter), readout));
     let meshes = self.knob_meshes(knob);
     let materials = self.style.knob;
     let target = Some(Target::Control(control.place()));

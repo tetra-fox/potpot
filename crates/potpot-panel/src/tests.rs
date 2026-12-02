@@ -73,3 +73,14 @@ fn a_frame_replaces_the_moving_objects_and_keeps_the_fixed_ones() {
     assert_eq!(moved, place >= face.fixed, "object {place}");
   }
 }
+
+#[test]
+#[should_panic(expected = "the parameter is one of this panel's")]
+fn a_knob_on_another_panels_parameter_panics() {
+  let mut other = Panel::new("other", [100.0, 100.0]);
+  let dial = || Param::free(Dial::linear([0.0, 1.0], 0.0, None, 1, ""));
+  other.param(dial());
+  let parameter = other.param(dial());
+  let mut panel = Panel::<Param>::new("panel", [100.0, 100.0]);
+  panel.knob(parameter, [50.0, 50.0], Knob::chicken_head(22.0, 18.0));
+}

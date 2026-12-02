@@ -223,6 +223,17 @@ impl<P> Panel<P> {
     (self.settings, self.params, self.controls, face)
   }
 
+  /// Returns the place of one of this panel's parameters.
+  ///
+  /// It fails at the call that took `parameter`, not later where the window counts them.
+  fn place_of(&self, parameter: Parameter) -> usize {
+    assert!(
+      parameter.place() < self.params.len(),
+      "the parameter is one of this panel's"
+    );
+    parameter.place()
+  }
+
   /// Adds a control and returns it.
   fn push_control(&mut self, control: Control) -> ControlId {
     self.controls.push(control);
