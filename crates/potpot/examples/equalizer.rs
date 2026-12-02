@@ -160,7 +160,7 @@ fn plot() -> Plot {
   Screen::new(GLASS.x, GLASS.y).plot(SCREEN, INSET)
 }
 
-/// Returns the chart of frequencies across the picture with `up` up it.
+/// Returns the chart with frequencies across and `up` up it.
 fn chart(up: Axis) -> Chart {
   Chart {
     plot: plot(),

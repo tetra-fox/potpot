@@ -90,7 +90,7 @@ impl Axis {
     part.clamp(0.0, 1.0)
   }
 
-  /// Returns whether a plain value lies between the axis's two ends.
+  /// Returns whether a plain value is on the axis.
   ///
   /// The ends themselves are on it, and NaN is not.
   pub(crate) fn holds(&self, plain: f32) -> bool {
