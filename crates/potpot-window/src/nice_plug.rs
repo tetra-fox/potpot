@@ -299,7 +299,7 @@ impl<S: Skin> Editor<S> {
     Self::with_controls(params, settings, bound, controls, remembered, skin)
   }
 
-  /// Creates an editor for a panel with controls of its own, bound to `params`.
+  /// Creates an editor for a panel with controls of its own.
   ///
   /// `bound` binds the panel's parameters, in the panel's order, to parameters of `params`.
   /// Each of `controls` names its parameters by their places in `bound`, so that two controls
