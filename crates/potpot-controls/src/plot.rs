@@ -81,7 +81,8 @@ impl Chart {
   /// Returns the points of values spread evenly.
   ///
   /// The first value is at the left edge and the last at the right, each as high as
-  /// [`up`](Self::up) puts it. A single value is at the left edge.
+  /// [`up`](Self::up) puts it. A single value is at the left edge. The values are evenly
+  /// spaced whatever [`across`](Self::across) is.
   pub fn spread(&self, values: &[f32]) -> Vec<Point> {
     let last = values.len().saturating_sub(1).max(1) as f32;
     (values.iter().enumerate())
