@@ -48,7 +48,7 @@ use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
 use potpot_window::controls::interaction::{Dial, Drag, Push, Target};
 use potpot_window::controls::layout;
-use potpot_window::controls::plot::Plot;
+use potpot_window::controls::plot::{Chart, Plot};
 use potpot_window::controls::response::{Band, Kind};
 use potpot_window::{Feed, Heard, Notes, Param, Played};
 
@@ -310,8 +310,14 @@ fn hertz(note: f32, semitones: f32) -> f32 {
 /// the cutoff and the resonance stand. `pitch` is the note that sounds, and `struck` how hard it
 /// was struck, as the feed has them.
 fn scope(&[picked, tune, cutoff, resonance, pitch, struck]: &[f32; 6]) -> Flat {
-  let (mut flat, plot) = (Flat::default(), plot(SCOPE));
-  plot.divide(&mut flat, 8, 4, shared::GRID);
+  // time in seconds across, and up a level as a part of the picture's height from its middle
+  let chart = Chart {
+    plot: plot(SCOPE),
+    across: Axis::linear([0.0, SCOPE_TIME]),
+    up: Axis::linear([-0.5, 0.5]),
+  };
+  let mut flat = Flat::default();
+  chart.plot.divide(&mut flat, 8, 4, shared::GRID);
   let filter = filter(cutoff, resonance);
   let note = hertz(pitch, TUNES.plain(tune));
   // the softest note is drawn a third as large as the hardest
@@ -337,16 +343,13 @@ fn scope(&[picked, tune, cutoff, resonance, pitch, struck]: &[f32; 6]) -> Flat {
       size * 10.0_f32.powf(filter.gain_at(frequency, RATE) / 20.0)
     })
     .collect();
-  let points: Vec<[f32; 2]> = (0..=200u16)
-    .map(|step| {
-      let across = f32::from(step) / 200.0;
-      let turn = across * SCOPE_TIME * note * TAU;
-      let level: f32 = (sizes.iter().zip(1u16..))
-        .map(|(size, harmonic)| size * (turn * f32::from(harmonic)).sin())
-        .sum();
-      plot.at([across, (0.5 + reach * level).clamp(0.0, 1.0)])
-    })
-    .collect();
+  let points = chart.sampled(201, |time| {
+    let turn = time * note * TAU;
+    let level: f32 = (sizes.iter().zip(1u16..))
+      .map(|(size, harmonic)| size * (turn * f32::from(harmonic)).sin())
+      .sum();
+    reach * level
+  });
   flat.curve(&points, 1.8, GREEN);
   flat
 }
@@ -356,20 +359,18 @@ fn scope(&[picked, tune, cutoff, resonance, pitch, struck]: &[f32; 6]) -> Flat {
 /// `cutoff` and `resonance` are where the two stand. The curve ends where it goes under
 /// the foot of the picture.
 fn response(&[cutoff, resonance]: &[f32; 2]) -> Flat {
-  let (mut flat, plot) = (Flat::default(), plot(RESPONSE));
-  for frequency in [100.0, 1000.0, 10000.0] {
-    let across = HERTZ.turn(frequency);
-    flat.line(
-      plot.at([across, 0.0]),
-      plot.at([across, 1.0]),
-      1.0,
-      shared::GRID,
-    );
-  }
-  for gain in [-24.0, -12.0, 0.0, 12.0] {
-    let up = DECIBELS.turn(gain);
-    flat.line(plot.at([0.0, up]), plot.at([1.0, up]), 1.0, shared::GRID);
-  }
+  let chart = Chart {
+    plot: plot(RESPONSE),
+    across: HERTZ,
+    up: DECIBELS,
+  };
+  let mut flat = Flat::default();
+  chart.lines(
+    &mut flat,
+    &[100.0, 1000.0, 10000.0],
+    &[-24.0, -12.0, 0.0, 12.0],
+    shared::GRID,
+  );
   let filter = filter(cutoff, resonance);
   let foot = DECIBELS.plain(0.0);
   let mut points = Vec::new();
@@ -382,14 +383,14 @@ fn response(&[cutoff, resonance]: &[f32; 2]) -> Flat {
     if gain < foot {
       if let Some((last, over)) = before {
         let part = (over - foot) / (over - gain);
-        points.push(plot.at([last + (across - last) * part, 0.0]));
+        points.push(chart.plot.at([last + (across - last) * part, 0.0]));
       }
       break;
     }
-    points.push(plot.at([across, DECIBELS.turn(gain)]));
+    points.push(chart.plot.at([across, DECIBELS.turn(gain)]));
     before = Some((across, gain));
   }
-  flat.area(&points, plot.max[1], [0.03, 0.14, 0.17, 1.0]);
+  chart.plot.fill(&mut flat, &points, [0.03, 0.14, 0.17, 1.0]);
   flat.curve(&points, 2.0, CYAN);
   flat
 }
@@ -465,7 +466,7 @@ fn envelope(&(stages, held): &([f32; 4], Option<usize>)) -> Flat {
     }
   }
   curve.push(plot.at(corners[4]));
-  flat.area(&curve, plot.max[1], [0.22, 0.12, 0.02, 1.0]);
+  plot.fill(&mut flat, &curve, [0.22, 0.12, 0.02, 1.0]);
   flat.curve(&curve, 2.0, AMBER);
   for (dot, at) in dots(stages).into_iter().enumerate() {
     shared::dot(
