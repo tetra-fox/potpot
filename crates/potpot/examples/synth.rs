@@ -42,39 +42,18 @@ use std::time::Duration;
 
 use potpot::glam::{Mat4, Vec2, Vec3};
 use potpot::parts::{self, Button, Fader, Keybed, Knob, Pad, Screen};
-use potpot::{Light, Look, Material, Mesh, Renderer, Scene};
+use potpot::{Light, Material, Mesh};
+use potpot_panel::{ControlId, Frame, Glow, Lit, Panel, Parameter, Plot, ScreenId};
 use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
-use potpot_window::controls::interaction::{Control, Dial, Drag, Push, Readout, Target, Touch};
+use potpot_window::controls::interaction::{Dial, Drag, Push, Target};
 use potpot_window::controls::layout;
 use potpot_window::controls::response::{Band, Kind};
-use potpot_window::{Feed, Gpu, Heard, Notes, Played, Pressed, Settings, Skin, View, wgpu};
+use potpot_window::{Feed, Heard, Notes, Param, Played};
 
-use crate::shared::{CYAN, Drawn, Picture, Plot, SEAT};
+use crate::shared::{CYAN, SEAT};
 
 const SIZE: [f32; 2] = [920.0, 650.0];
-/// How far the view leans.
-const LEAN: Vec2 = Vec2::new(0.0, -0.25);
-
-// the parameters. each has a knob, a fader or a button at the same place among the controls,
-// and after those come the pad's puck and the three dots on the envelope
-const WAVE: usize = 0;
-const TUNE: usize = 1;
-const CUTOFF: usize = 2;
-const RESONANCE: usize = 3;
-const ATTACK: usize = 4;
-const DECAY: usize = 5;
-const SUSTAIN: usize = 6;
-const RELEASE: usize = 7;
-/// Whether the made-up run of notes plays.
-const HOST: usize = 8;
-const PARAMETERS: usize = 9;
-/// The envelope's four parameters, in the order drawn from.
-const STAGES: [usize; 4] = [ATTACK, DECAY, SUSTAIN, RELEASE];
-const PUCK: usize = PARAMETERS;
-const ATTACK_DOT: usize = PARAMETERS + 1;
-const DECAY_DOT: usize = PARAMETERS + 2;
-const RELEASE_DOT: usize = PARAMETERS + 3;
 
 /// The waves the switch picks from, as its readout writes them.
 const WAVES: [&str; 4] = ["SINE", "TRI", "SAW", "SQUARE"];
@@ -168,9 +147,9 @@ const SMALL: f32 = 22.0;
 // the pad, and the filter's two knobs beside it
 const PAD: Vec2 = Vec2::new(376.0, 306.0);
 const PAD_SIDE: f32 = 136.0;
-const FILTER_KNOBS: [(usize, &str, Vec2); 2] = [
-  (CUTOFF, "CUTOFF", Vec2::new(516.0, 240.0)),
-  (RESONANCE, "RES", Vec2::new(516.0, 352.0)),
+const FILTER_KNOBS: [(&str, Vec2); 2] = [
+  ("CUTOFF", Vec2::new(516.0, 240.0)),
+  ("RES", Vec2::new(516.0, 352.0)),
 ];
 // the envelope's faders: their names, the room each has across the panel, their middle down the
 // panel, and how far they slide
@@ -217,8 +196,66 @@ fn wave(value: f32) -> usize {
   WAVE_PLACES.plain(value).round() as usize
 }
 
-/// Returns every parameter and every control.
-fn wiring() -> (Vec<Dial>, Vec<Control>) {
+/// The synthesizer's parameters.
+#[derive(Clone, Copy)]
+struct Params {
+  wave: Parameter,
+  tune: Parameter,
+  cutoff: Parameter,
+  resonance: Parameter,
+  attack: Parameter,
+  decay: Parameter,
+  sustain: Parameter,
+  release: Parameter,
+  /// Whether the made-up run of notes plays.
+  host: Parameter,
+}
+
+impl Params {
+  /// Adds the parameters to a panel that has none yet.
+  ///
+  /// Their dials are the ones [`dials`] returns. Each stands where `values` has it at its place
+  /// among the panel's parameters.
+  fn add(panel: &mut Panel<Param>, values: &Arc<[AtomicU32]>, dials: [Dial; 9]) -> Self {
+    let mut place = 0;
+    let [
+      wave,
+      tune,
+      cutoff,
+      resonance,
+      attack,
+      decay,
+      sustain,
+      release,
+      host,
+    ] = dials.map(|dial| {
+      let param = shared::param(values, place, dial);
+      place += 1;
+      panel.param(param)
+    });
+    Self {
+      wave,
+      tune,
+      cutoff,
+      resonance,
+      attack,
+      decay,
+      sustain,
+      release,
+      host,
+    }
+  }
+
+  /// Returns the envelope's four parameters, in the order drawn from.
+  fn stages(self) -> [Parameter; 4] {
+    [self.attack, self.decay, self.sustain, self.release]
+  }
+}
+
+/// Returns the dials of the synthesizer's parameters.
+///
+/// They are in the order of [`Params`].
+fn dials() -> [Dial; 9] {
   // the wave is one of four, which its readout writes and reads by name
   let mut wave = Dial::new(
     WAVE_PLACES.turn(2.0),
@@ -231,8 +268,7 @@ fn wiring() -> (Vec<Dial>, Vec<Control>) {
     },
   );
   wave.step = Some(1.0);
-  // in the order of the parameters
-  let dials = vec![
+  [
     wave,
     Dial::along(TUNES, 0.0, Some(1.0), 0, " ST"),
     Dial::along(HERTZ, 1200.0, None, 0, " HZ"),
@@ -242,41 +278,7 @@ fn wiring() -> (Vec<Dial>, Vec<Control>) {
     Dial::along(SUSTAINS, 60.0, None, 0, "%"),
     Dial::along(RELEASES, 700.0, None, 0, " MS"),
     Dial::linear([0.0, 1.0], 0.0, Some(1.0), 0, ""),
-  ];
-
-  let readout = Readout::new(7);
-  let along = |parameter: usize, way: [f32; 2], length: f32| {
-    let mut control = Control::new(parameter, readout);
-    control.feel.drag = Drag::Along {
-      way,
-      turn: 1.0 / length,
-    };
-    control
-  };
-  let mut controls: Vec<Control> = (0..PARAMETERS)
-    .map(|parameter| match parameter {
-      // three steps in a third of the drag that turns a knob all the way
-      WAVE => along(WAVE, [0.0, -1.0], 70.0),
-      // a fader's cap goes as far up the panel as the pointer does
-      ATTACK..=RELEASE => along(parameter, [0.0, -1.0], TRAVEL),
-      HOST => {
-        let mut button = Control::new(HOST, readout);
-        button.touch = Touch::Press(Push::Latching);
-        button
-      }
-      _ => Control::new(parameter, readout),
-    })
-    .collect();
-  // dragged over the room the puck's middle has
-  let room = Pad::new(PAD_SIDE, PAD_SIDE).travel().into();
-  controls.push(Control::pad(CUTOFF, RESONANCE, room, readout));
-  // each dot of the envelope goes across one stage of the picture for the whole of its turn,
-  // and the one between the decay and the sustain up the whole picture as well
-  controls.push(along(ATTACK, [1.0, 0.0], stage()));
-  let room = [stage(), plot(ENVELOPE).size().y];
-  controls.push(Control::pad(DECAY, SUSTAIN, room, readout));
-  controls.push(along(RELEASE, [1.0, 0.0], stage()));
-  (dials, controls)
+  ]
 }
 
 /// Returns the filter for where its two parameters stand.
@@ -306,7 +308,7 @@ fn hertz(note: f32, semitones: f32) -> f32 {
 /// was struck, as the feed has them.
 fn scope(&[picked, tune, cutoff, resonance, pitch, struck]: &[f32; 6]) -> Flat {
   let (mut flat, plot) = (Flat::default(), plot(SCOPE));
-  plot.divide(&mut flat, 8, 4);
+  plot.divide(&mut flat, 8, 4, shared::GRID);
   let filter = filter(cutoff, resonance);
   let note = hertz(pitch, TUNES.plain(tune));
   // the softest note is drawn a third as large as the hardest
@@ -449,7 +451,7 @@ fn dots(stages: [f32; 4]) -> [[f32; 2]; 3] {
 /// along the envelope.
 fn envelope(&(stages, held): &([f32; 4], Option<usize>)) -> Flat {
   let (mut flat, plot) = (Flat::default(), plot(ENVELOPE));
-  plot.divide(&mut flat, 4, 4);
+  plot.divide(&mut flat, 4, 4, shared::GRID);
   let corners = corners(stages);
   let mut curve = Vec::new();
   for stage in corners.windows(2) {
@@ -474,365 +476,258 @@ fn envelope(&(stages, held): &([f32; 4], Option<usize>)) -> Flat {
   flat
 }
 
-/// Returns the dot of the envelope that a control moves.
+/// Returns the panel and its parameters.
 ///
-/// The dots are counted along the envelope.
+/// `values` holds where each parameter stands and `dials` are the ones [`dials`] returns. `feed`
+/// and `notes` are what the thread that plays the notes says of them.
+fn panel(
+  values: &Arc<[AtomicU32]>,
+  dials: [Dial; 9],
+  feed: Feed,
+  notes: Notes,
+) -> (Panel<Param>, Params) {
+  let mut panel = Panel::new("potpot synth", SIZE);
+  (panel.settings.feed, panel.settings.notes) = (feed, notes);
+  // dimmed, so that what the screens show stands out
+  panel.light = Light {
+    color: Vec3::splat(0.7),
+    ..Light::default()
+  };
+  panel.plate = Some(Material {
+    grain: 0.22,
+    ..Material::satin(Vec3::new(0.08, 0.2, 0.36))
+  });
+  let style = &mut panel.style;
+  style.ink = Material::ink(Vec3::splat(0.9));
+  style.knob = [
+    Material::satin(Vec3::splat(0.16)),
+    Material::matte(Vec3::splat(0.92)),
+  ];
+  style.label_tall = LETTERS;
+  style.readout_half = READOUT;
+  style.readout_tall = LETTERS;
+  style.readout_room = 7;
+  let params = Params::add(&mut panel, values, dials);
+  panel.screws(16.0, 6.0);
+  let envelope_screen = add_screens(&mut panel, params);
+  add_oscillator(&mut panel, params);
+  add_filter(&mut panel, params);
+  let faders = add_faders(&mut panel, params);
+  add_keys(&mut panel, params);
+  add_dots(&mut panel, params, envelope_screen, faders);
+  (panel, params)
+}
+
+/// Adds the three screens and returns the envelope's.
 ///
-/// A dot is held down while it is dragged, and so it is while a fader on its parameters is.
-fn dot_of(control: usize) -> Option<usize> {
-  match control {
-    ATTACK | ATTACK_DOT => Some(0),
-    DECAY | SUSTAIN | DECAY_DOT => Some(1),
-    RELEASE | RELEASE_DOT => Some(2),
-    _ => None,
+/// Each is under its section's name, and the scope and the response are drawn on theirs. A line is cut in the panel between two
+/// sections, and one over the keys.
+fn add_screens(panel: &mut Panel<Param>, params: Params) -> ScreenId {
+  let ink = panel.style.ink;
+  let sections = [
+    ("OSCILLATOR", SCOPE, GREEN),
+    ("FILTER", RESPONSE, CYAN),
+    ("ENVELOPE", ENVELOPE, AMBER),
+  ];
+  let [scope_screen, response_screen, envelope_screen] =
+    sections.map(|(name, (x, width), [red, green, blue, _])| {
+      panel.letters(name, [x, 26.0], 8.0, ink);
+      let mounted = panel.screen(screen(width), [x, SCREEN_Y]);
+      panel.glow(mounted, Vec3::new(red, green, blue), 0.8);
+      mounted
+    });
+  let hole = Material::matte(SEAT);
+  let mut cut = |half: Vec2, middle: Vec2| {
+    let line = Mesh::cuboid(-half.extend(0.0), half.extend(0.2));
+    panel.put(line, middle, hole);
+  };
+  let faces = sections.map(|(_, (x, width), _)| [x - width / 2.0, x + width / 2.0]);
+  for pair in faces.windows(2) {
+    let x = layout::middle([pair[0][1], pair[1][0]]);
+    cut(Vec2::new(0.7, DIVIDER / 2.0), Vec2::new(x, DIVIDER_Y));
+  }
+  let middle = SIZE[0] / 2.0;
+  cut(Vec2::new(middle - 30.0, 0.7), Vec2::new(middle, KEYS_LINE));
+
+  // each screen's picture is made again only when what it shows has moved
+  let scope_source = move |frame: &Frame<'_>| {
+    let [wave, tune, cutoff, resonance] =
+      [params.wave, params.tune, params.cutoff, params.resonance].map(|at| frame.value(at));
+    let feed = frame.feed();
+    [wave, tune, cutoff, resonance, feed[PITCH], feed[STRUCK]]
+  };
+  panel.layer(scope_screen, scope_source, scope);
+  let response_source =
+    move |frame: &Frame<'_>| [params.cutoff, params.resonance].map(|at| frame.value(at));
+  panel.layer(response_screen, response_source, response);
+  envelope_screen
+}
+
+/// Adds the wave's switch and the knob that tunes the wave.
+///
+/// The switch has a mark and a name at each of its places. Each has its name over its readout
+/// beside it.
+fn add_oscillator(panel: &mut Panel<Param>, params: Params) {
+  let ink = panel.style.ink;
+  let name_at = Vec2::new(BESIDE, -(READOUT_UNDER - NAME_UNDER) / 2.0);
+  panel.style.label_offset = name_at;
+  panel.style.readout_offset = name_at + Vec2::Y * (READOUT_UNDER - NAME_UNDER);
+  panel.put(scale(LARGE, 4, SWITCH_SWEEP, 0), SWITCH, ink);
+  for (place, name) in ["SIN", "TRI", "SAW", "SQR"].into_iter().enumerate() {
+    let angle = (place as f32 / 3.0 - 0.5) * SWITCH_SWEEP;
+    let out = Vec2::new(angle.sin(), -angle.cos()) * (LARGE + 20.0);
+    panel.letters(name, SWITCH + out, 5.5, ink);
+  }
+  // the switch turns through its own sweep, from its first place to its last
+  panel.style.sweep = SWITCH_SWEEP;
+  // three steps in a third of the drag that turns a knob all the way
+  let drag = Drag::Along {
+    way: [0.0, -1.0],
+    turn: 1.0 / 70.0,
+  };
+  let switch = Knob::chicken_head(LARGE, 24.0);
+  (panel.knob(params.wave, SWITCH, switch))
+    .label("WAVE")
+    .readout()
+    .drag(drag);
+  panel.style.sweep = parts::KNOB_SWEEP;
+  panel.put(scale(LARGE, 11, parts::KNOB_SWEEP, 5), TUNING, ink);
+  let tuning = Knob::round(LARGE, LARGE);
+  (panel.knob(params.tune, TUNING, tuning))
+    .label("TUNE")
+    .readout();
+}
+
+/// Adds the pad and the filter's two knobs beside it.
+///
+/// What a drag each way on the pad turns is written beside it. The puck is lit in the color of
+/// the response it moves.
+fn add_filter(panel: &mut Panel<Param>, params: Params) {
+  let ink = panel.style.ink;
+  let [red, green, blue, _] = CYAN;
+  let lit = move |_: &Frame<'_>| Glow {
+    color: Vec3::new(red, green, blue),
+    level: 0.5,
+    thrown: 0.5,
+  };
+  let pad = Pad::new(PAD_SIDE, PAD_SIDE);
+  panel.pad(params.cutoff, params.resonance, PAD, pad, lit);
+  let out = PAD_SIDE / 2.0 + 18.0;
+  panel.letters("CUTOFF", PAD + Vec2::Y * out, 6.5, ink);
+  let on_end =
+    Mat4::from_translation((PAD - Vec2::X * out).extend(0.0)) * Mat4::from_rotation_z(-FRAC_PI_2);
+  panel.place(&Arc::new(shared::lettering("RES", 6.5)), on_end, ink);
+  panel.style.label_offset = Vec2::Y * (SMALL + NAME_UNDER);
+  panel.style.readout_offset = Vec2::Y * (SMALL + READOUT_UNDER);
+  let knob = Knob::round(SMALL, SMALL);
+  let turned = [params.cutoff, params.resonance];
+  for (parameter, (name, at)) in turned.into_iter().zip(FILTER_KNOBS) {
+    panel.put(scale(SMALL, 11, parts::KNOB_SWEEP, 5), at, ink);
+    panel.knob(parameter, at, knob).label(name).readout();
   }
 }
 
-/// The panel as potpot draws it.
+/// Adds the envelope's four faders and returns their controls.
 ///
-/// It holds its meshes, each made once.
-struct Synth {
-  /// The renderer, which also finds the pointer on the scene.
-  renderer: Renderer,
-  /// What each of the scene's objects is, in the same order.
-  targets: Vec<Option<Target>>,
-  /// Everything that never moves or changes.
-  fixed: Drawn,
-  /// The index of each screen's face in `fixed`.
-  ///
-  /// They are the scope's, the response's and the envelope's.
-  faces: [usize; 3],
-  scope: Picture<[f32; 6]>,
-  response: Picture<[f32; 2]>,
-  envelope: Picture<([f32; 4], Option<usize>)>,
-  rider: Picture<([f32; 4], f32, f32)>,
-  /// Where each dot of the envelope was last drawn.
-  dots: [[f32; 2]; 3],
-  /// The switch's body and the line painted on it.
-  switch: [Arc<Mesh>; 2],
-  /// The body and the painted line of each size of knob.
-  ///
-  /// The first is the knob that tunes and the second a knob of the filter.
-  knobs: [[Arc<Mesh>; 2]; 2],
-  /// A fader's cap and its stripe.
-  cap: [Arc<Mesh>; 2],
-  /// How far across each fader's middle is.
-  ///
-  /// The faders are under the envelope's screen.
-  fader_xs: [f32; FADERS.len()],
-  pad: Pad,
-  puck: Arc<Mesh>,
-  keybed: Keybed,
-  /// A white key and a black one.
-  keys: [Arc<Mesh>; 2],
-  /// The strip in a black key's top, lit while the key is down.
-  strip: Arc<Mesh>,
-  host: Button,
-  host_body: Arc<Mesh>,
-  /// Each readout's control and its middle.
-  readouts: Vec<(usize, Vec2)>,
+/// Each has its scale, and its name and its readout under it. They are under the envelope's
+/// screen.
+fn add_faders(panel: &mut Panel<Param>, params: Params) -> [ControlId; 4] {
+  let ink = panel.style.ink;
+  panel.style.label_offset = Vec2::Y * (FADER_NAME_Y - FADER_Y);
+  panel.style.label_tall = 6.0;
+  panel.style.readout_offset = Vec2::Y * (FADER_READOUT_Y - FADER_Y);
+  let (x, width) = ENVELOPE;
+  let xs: [f32; 4] = shared::centered([x - width / 2.0, x + width / 2.0], FADER_SLOT);
+  let cap = Fader::console(22.0, 32.0, 13.0);
+  let stages = params.stages();
+  std::array::from_fn(|place| {
+    let (parameter, name) = (stages[place], FADERS[place]);
+    let at = Vec2::new(xs[place], FADER_Y);
+    let fader = (panel.fader(parameter, at, cap, TRAVEL))
+      .label(name)
+      .readout()
+      .id();
+    panel.put(parts::fader_ticks(11, TRAVEL, 15.0, 20.0, 5), at, ink);
+    fader
+  })
 }
 
-impl Synth {
-  fn new(gpu: &Gpu) -> Self {
-    let size = Vec2::from(SIZE);
-    let ink = Material::ink(Vec3::splat(0.9));
-    let hole = Material::matte(SEAT);
-    let mut fixed = Drawn::default();
-    let plastic = Material {
-      grain: 0.22,
-      ..Material::satin(Vec3::new(0.08, 0.2, 0.36))
-    };
-    fixed.put(parts::plate(size.x, size.y, 6.0), Vec2::ZERO, plastic);
-    fixed.screws(size, 16.0, 6.0);
-
-    // each section's name over its screen, and a line cut in the panel between two sections
-    let sections = [
-      ("OSCILLATOR", SCOPE),
-      ("FILTER", RESPONSE),
-      ("ENVELOPE", ENVELOPE),
-    ];
-    let faces = sections.map(|(_, (x, width))| [x - width / 2.0, x + width / 2.0]);
-    let mut screen_faces = [0; 3];
-    for ((name, (x, width)), face) in sections.into_iter().zip(&mut screen_faces) {
-      let (screen, middle) = (screen(width), Vec2::new(x, SCREEN_Y));
-      fixed.letters(name, Vec2::new(x, 26.0), 8.0, ink);
-      *face = fixed.objects.len();
-      fixed.put(screen.face(), middle, shared::glass());
-      fixed.put(screen.bezel(), middle, Material::glossy(shared::BLACK));
+/// Adds the keybed and the button beside it that starts the made-up run.
+///
+/// A key is down while its note is, and lit in the envelope's color. The button is lit while
+/// the run plays.
+fn add_keys(panel: &mut Panel<Param>, params: Params) {
+  let [red, green, blue, _] = AMBER;
+  let amber = Vec3::new(red, green, blue);
+  panel.style.played = amber;
+  panel.style.gap = 3.0;
+  panel.keybed(KEYS, Keybed::new(36..=72, 33.0, 128.0));
+  panel.style.gap = 2.0;
+  panel.style.label_offset = Vec2::Y * 34.0;
+  panel.style.label_tall = LETTERS;
+  let host = params.host;
+  let playing = move |frame: &Frame<'_>| {
+    let on = f32::from(u8::from(frame.value(host) > 0.5));
+    Glow {
+      color: amber,
+      level: on,
+      thrown: on,
     }
-    let cut = |fixed: &mut Drawn, half: Vec2, middle: Vec2| {
-      let line = Mesh::cuboid(-half.extend(0.0), half.extend(0.2));
-      fixed.put(line, middle, hole);
-    };
-    for pair in faces.windows(2) {
-      let x = layout::middle([pair[0][1], pair[1][0]]);
-      let half = Vec2::new(0.7, DIVIDER / 2.0);
-      cut(&mut fixed, half, Vec2::new(x, DIVIDER_Y));
-    }
-    let half = Vec2::new(size.x / 2.0 - 30.0, 0.7);
-    cut(&mut fixed, half, Vec2::new(size.x / 2.0, KEYS_LINE));
-
-    // the switch, with a mark and a name at each of its places, and the knob that tunes. each
-    // has its name over its readout beside it
-    let mut readouts = Vec::new();
-    let mut named = |fixed: &mut Drawn, control: usize, name: &str, name_at: Vec2| {
-      fixed.letters(name, name_at, 6.5, ink);
-      let window = name_at + Vec2::Y * (READOUT_UNDER - NAME_UNDER);
-      fixed.readout(window, READOUT, control);
-      readouts.push((control, window));
-    };
-    let name_at = Vec2::new(BESIDE, -(READOUT_UNDER - NAME_UNDER) / 2.0);
-    let switch = Knob::chicken_head(LARGE, 24.0);
-    let scale = |knob: f32, count: u32, sweep: f32, long_every: u32| {
-      parts::ticks(count, sweep, knob + 5.0, knob + 9.0, long_every)
-    };
-    fixed.put(scale(LARGE, 4, SWITCH_SWEEP, 0), SWITCH, ink);
-    for (place, name) in ["SIN", "TRI", "SAW", "SQR"].into_iter().enumerate() {
-      let angle = (place as f32 / 3.0 - 0.5) * SWITCH_SWEEP;
-      let out = Vec2::new(angle.sin(), -angle.cos()) * (LARGE + 20.0);
-      fixed.letters(name, SWITCH + out, 5.5, ink);
-    }
-    named(&mut fixed, WAVE, "WAVE", SWITCH + name_at);
-    fixed.put(scale(LARGE, 11, parts::KNOB_SWEEP, 5), TUNING, ink);
-    named(&mut fixed, TUNE, "TUNE", TUNING + name_at);
-    let on_panel = |at: Vec2| Mat4::from_translation(at.extend(0.0));
-
-    // the pad's surface in its rim, with what a drag each way turns beside it, and the
-    // filter's two knobs
-    let pad = Pad::new(PAD_SIDE, PAD_SIDE);
-    fixed.put(pad.surface(), PAD, Material::glossy(Vec3::splat(0.02)));
-    fixed.put(pad.rim(), PAD, Material::chrome(Vec3::splat(0.8)));
-    let out = PAD_SIDE / 2.0 + 18.0;
-    fixed.letters("CUTOFF", PAD + Vec2::Y * out, 6.5, ink);
-    let on_end = on_panel(PAD - Vec2::X * out) * Mat4::from_rotation_z(-FRAC_PI_2);
-    fixed.place(&Arc::new(shared::lettering("RES", 6.5)), on_end, ink, None);
-    for (control, name, at) in FILTER_KNOBS {
-      fixed.put(scale(SMALL, 11, parts::KNOB_SWEEP, 5), at, ink);
-      named(
-        &mut fixed,
-        control,
-        name,
-        at + Vec2::Y * (SMALL + NAME_UNDER),
-      );
-    }
-
-    // each fader's slot and scale, with its name and its readout under it
-    let [_, _, envelope] = faces;
-    let fader_xs = shared::centered(envelope, FADER_SLOT);
-    for (control, (name, x)) in (ATTACK..).zip(FADERS.into_iter().zip(fader_xs)) {
-      let at = Vec2::new(x, FADER_Y);
-      fixed.put(parts::fader_slot(TRAVEL, 5.0), at, hole);
-      fixed.put(parts::fader_ticks(11, TRAVEL, 15.0, 20.0, 5), at, ink);
-      fixed.letters(name, Vec2::new(x, FADER_NAME_Y), 6.0, ink);
-      let window = Vec2::new(x, FADER_READOUT_Y);
-      fixed.readout(window, READOUT, control);
-      readouts.push((control, window));
-    }
-
-    // the keys' seat, and the button beside them with its name under it
-    let keybed = Keybed::new(36..=72, 33.0, 128.0);
-    fixed.put(keybed.seat(3.0), KEYS, hole);
-    let host = Button::round(30.0, 8.0);
-    fixed.put(host.seat(2.0), HOST_BUTTON, hole);
-    fixed.letters("HOST", HOST_BUTTON + Vec2::Y * 34.0, 6.5, ink);
-
-    // across the middle of the key's top, toward its front
-    let half = Vec2::new(keybed.black_width * 0.28, keybed.black_length * 0.04);
-    let middle = Vec3::new(0.0, keybed.black_length * 0.3, keybed.black_height);
-    let strip = Mesh::cuboid(middle - half.extend(0.0), middle + half.extend(0.4));
-
-    let cap = Fader::console(22.0, 32.0, 13.0);
-    Self {
-      renderer: Renderer::new(gpu.device, gpu.format),
-      targets: Vec::new(),
-      fixed,
-      faces: screen_faces,
-      scope: Picture::new(),
-      response: Picture::new(),
-      envelope: Picture::new(),
-      rider: Picture::new(),
-      dots: [[0.0; 2]; 3],
-      switch: [switch.body(), switch.line()].map(Arc::new),
-      knobs: [LARGE, SMALL].map(|radius| {
-        let knob = Knob::round(radius, radius);
-        [knob.body(), knob.line()].map(Arc::new)
-      }),
-      cap: [cap.body(), cap.line()].map(Arc::new),
-      fader_xs,
-      puck: Arc::new(pad.puck()),
-      pad,
-      keys: [keybed.white(), keybed.black()].map(Arc::new),
-      strip: Arc::new(strip),
-      keybed,
-      host_body: Arc::new(host.body()),
-      host,
-      readouts,
-    }
-  }
-
-  /// Returns the scene and what each of its objects is.
-  ///
-  /// `values` is where each parameter stands, `feed` what the thread that plays the notes says
-  /// of them, `held` the control that is held down and `notes` the notes whose keys are down.
-  fn scene(
-    &mut self,
-    values: &[f32],
-    feed: &[f32],
-    held: Option<usize>,
-    notes: Pressed,
-  ) -> (Scene, Vec<Option<Target>>) {
-    // the scene owns this frame's objects, so the ones that never move are copied into it
-    let mut drawn = self.fixed.clone();
-    let soft = [
-      Material::satin(Vec3::splat(0.16)),
-      Material::matte(Vec3::splat(0.92)),
-    ];
-    // the switch turns through its own sweep, from its first place to its last
-    let turned = parts::knob_transform(SWITCH.x, SWITCH.y, values[WAVE], SWITCH_SWEEP);
-    for (mesh, material) in self.switch.iter().zip(soft) {
-      drawn.place(mesh, turned, material, Some(Target::Control(WAVE)));
-    }
-    let [large, small] = &self.knobs;
-    drawn.knob(large, soft, TUNING, values[TUNE], TUNE);
-    for (control, _, at) in FILTER_KNOBS {
-      drawn.knob(small, soft, at, values[control], control);
-    }
-    for (control, x) in (ATTACK..).zip(self.fader_xs) {
-      let at = Vec2::new(x, FADER_Y);
-      drawn.fader(&self.cap, at, TRAVEL, values[control], control);
-    }
-
-    // the puck, lit in the color of the response it moves
-    let [red, green, blue, _] = CYAN;
-    let cyan = Vec3::new(red, green, blue);
-    let on_pad = (self.pad).transform(PAD.x, PAD.y, values[CUTOFF], values[RESONANCE]);
-    let rubber = Material::silicone(Vec3::splat(0.62));
-    drawn.place(
-      &self.puck,
-      on_pad,
-      rubber.lit(cyan, 0.5, self.pad.puck.emission_radius()),
-      Some(Target::Control(PUCK)),
-    );
-    let puck = on_pad.transform_point3(Vec3::ZERO);
-    let mut lamps = vec![self.pad.puck.lamp(puck.x, puck.y, cyan, 0.5)];
-
-    // the button, lit while the run plays, and each key, down while its note is. a key is found
-    // by where it is on the bed, so no press is on its object
-    let playing = values[HOST] > 0.5;
-    let depth = Push::Latching.depth(playing, held == Some(HOST));
-    let [red, green, blue, _] = AMBER;
-    let (amber, level) = (Vec3::new(red, green, blue), f32::from(u8::from(playing)));
-    drawn.place(
-      &self.host_body,
-      self.host.transform(HOST_BUTTON.x, HOST_BUTTON.y, depth),
-      rubber.lit(amber, level, self.host.emission_radius()),
-      Some(Target::Control(HOST)),
-    );
-    lamps.push((self.host).lamp(HOST_BUTTON.x, HOST_BUTTON.y, amber, level));
-    let [white, black] = &self.keys;
-    let ivory = Material::glossy(Vec3::new(0.95, 0.94, 0.9));
-    let ebony = Material::glossy(shared::BLACK);
-    for note in self.keybed.notes() {
-      let (mesh, material) = if Keybed::is_black(note) {
-        (black, ebony)
-      } else {
-        (white, ivory)
-      };
-      // a key that is down is lit in the envelope's color. a white one glows all over, and a
-      // black one stays black under a strip that lights, since a glow would wash it out
-      let pressed = f32::from(u8::from(notes.holds(note)));
-      let tipped = self.keybed.transform(KEYS.x, KEYS.y, note, pressed);
-      if Keybed::is_black(note) {
-        drawn.place(mesh, tipped, material, None);
-        let strip = material.lit(amber, pressed, self.keybed.black_width);
-        drawn.place(&self.strip, tipped, strip, None);
-      } else {
-        let glowing = material.lit(amber, pressed * 0.4, self.keybed.length);
-        drawn.place(mesh, tipped, glowing, None);
-      }
-    }
-
-    // each screen's picture is made again only when the parameters it shows have moved
-    let of = |parameters: [usize; 4]| parameters.map(|parameter| values[parameter]);
-    let [wave, tune, cutoff, resonance] = of([WAVE, TUNE, CUTOFF, RESONANCE]);
-    let source = [wave, tune, cutoff, resonance, feed[PITCH], feed[STRUCK]];
-    (self.scope).show(source, scope);
-    let source = [values[CUTOFF], values[RESONANCE]];
-    (self.response).show(source, response);
-    let source = (of(STAGES), held.and_then(dot_of));
-    (self.envelope).show(source, envelope);
-    (self.rider).show((of(STAGES), feed[ALONG], feed[LEVEL]), rider);
-    let [scope_face, response_face, envelope_face] = self.faces;
-    let pictures = [
-      (scope_face, vec![self.scope.layer()], SCOPE, GREEN),
-      (response_face, vec![self.response.layer()], RESPONSE, CYAN),
-      (
-        envelope_face,
-        vec![self.envelope.layer(), self.rider.layer()],
-        ENVELOPE,
-        AMBER,
-      ),
-    ];
-    for (face, picture, (x, width), [red, green, blue, _]) in pictures {
-      drawn.objects[face].picture = picture;
-      lamps.extend(screen(width).lamps(x, SCREEN_Y, Vec3::new(red, green, blue), 0.8));
-    }
-
-    let scene = Scene {
-      size: SIZE.into(),
-      heights: [-8.0, 40.0],
-      lean: LEAN,
-      // dimmed, so that what the screens show stands out
-      light: Light {
-        color: Vec3::splat(0.7),
-        ..Light::default()
-      },
-      look: Look::default(),
-      objects: drawn.objects,
-      lamps,
-    };
-    (scene, drawn.targets)
-  }
+  };
+  let button = Button::round(30.0, 8.0);
+  (panel.button(host, HOST_BUTTON, button, Push::Latching, playing)).label("HOST");
 }
 
-impl Skin for Synth {
-  fn prepare(&mut self, gpu: &Gpu, view: &View, over: &mut Flat) {
-    self.dots = dots(STAGES.map(|stage| view.values[stage]));
-    let (scene, targets) = self.scene(view.values, view.feed, view.held, view.notes);
-    (self.renderer).prepare(gpu.device, gpu.queue, &scene, view.pixels);
-    self.targets = targets;
-    for &(control, middle) in &self.readouts {
-      shared::written(over, view, control, middle, LETTERS);
+/// Adds the envelope's dots and its picture.
+///
+/// The dots are on the envelope's corners. The first is dragged across for the attack, the second across for the decay and up for
+/// the sustain, and the last across for the release. A dot is filled while it is dragged, and
+/// so it is while a fader on its parameters is. The four controls are the faders', in the order
+/// of [`Params::stages`].
+fn add_dots(
+  panel: &mut Panel<Param>,
+  params: Params,
+  screen: ScreenId,
+  [attack, decay, sustain, release]: [ControlId; 4],
+) {
+  // each dot goes across one stage of the picture for the whole of its turn, and the one
+  // between the decay and the sustain up the whole picture as well
+  let across = Drag::Along {
+    way: [1.0, 0.0],
+    turn: 1.0 / stage(),
+  };
+  let attack_dot = panel.control(params.attack).drag(across).id();
+  let room = [stage(), plot(ENVELOPE).size().y];
+  let decay_dot = (panel.control_pad(params.decay, params.sustain, room)).id();
+  let release_dot = panel.control(params.release).drag(across).id();
+  let dots_of = [attack_dot, decay_dot, release_dot];
+  let stages = move |frame: &Frame<'_>| params.stages().map(|at| frame.value(at));
+  // the dots lie flat on their screen, so each is found by its place
+  panel.draw(move |frame, drawn| {
+    for (dot, at) in dots_of.into_iter().zip(dots(stages(frame))) {
+      drawn.spot(at, DOT_REACH, Target::Control(dot.place()));
     }
-  }
+  });
+  let held_by = [
+    vec![attack, attack_dot],
+    vec![decay, sustain, decay_dot],
+    vec![release, release_dot],
+  ];
+  let shown = move |frame: &Frame<'_>| {
+    let held = (held_by.iter()).position(|dot| dot.iter().any(|control| frame.held(*control)));
+    (stages(frame), held)
+  };
+  panel.layer(screen, shown, envelope);
+  let feed = move |frame: &Frame<'_>| (stages(frame), frame.feed()[ALONG], frame.feed()[LEVEL]);
+  panel.layer(screen, feed, rider);
+}
 
-  fn draw(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, place: [u32; 4]) {
-    shared::render(&self.renderer, encoder, target, place);
-  }
-
-  fn changed(&self) -> Option<&[[u32; 4]]> {
-    self.renderer.changed()
-  }
-
-  fn settled(&self) -> bool {
-    self.renderer.settled()
-  }
-
-  fn target_at(&self, at: [f32; 2]) -> Option<Target> {
-    // the dots lie flat on their screen, so they are found by their places and the rest by
-    // the scene
-    if let Some(dot) = shared::dot_at(&self.dots, at, DOT_REACH) {
-      return Some(Target::Control(ATTACK_DOT + dot));
-    }
-    // the place on the bed where the line of sight meets the white keys' tops
-    let on_bed = Vec2::from(at) - KEYS - LEAN * self.keybed.height;
-    if let Some(note) = self.keybed.note_at(on_bed) {
-      let velocity = self.keybed.velocity_at(note, on_bed.y);
-      return Some(Target::Key { note, velocity });
-    }
-    self.targets[self.renderer.pick(at.into())?]
-  }
+/// Returns the marks around a knob.
+///
+/// The knob is `radius` in radius, and `count` marks go around it through `sweep`, every
+/// `long_every`th one longer.
+fn scale(radius: f32, count: u32, sweep: f32, long_every: u32) -> Mesh {
+  parts::ticks(count, sweep, radius + 5.0, radius + 9.0, long_every)
 }
 
 /// The stage of its envelope a note is in.
@@ -927,10 +822,15 @@ impl Voice {
 /// Returns the function that plays one block of the notes.
 ///
 /// The notes are the panel's own and a made-up run of a host's. What is seen of them is written
-/// to `feed`. The parameters are as `values` has them. A block
+/// to `feed`. The parameters are as `values` has them, each at its place among `params`. A block
 /// goes the way one of a plugin's audio thread does: it takes the notes the keys have played
 /// since the last block, plays the run while its button is in, and takes the envelope on.
-fn sound(feed: Feed, notes: Notes, values: Arc<[AtomicU32]>) -> impl FnMut() + Send {
+fn sound(
+  feed: Feed,
+  notes: Notes,
+  values: Arc<[AtomicU32]>,
+  params: Params,
+) -> impl FnMut() + Send {
   let mut heard = Heard::new(&notes);
   let mut voice = Voice {
     note: None,
@@ -949,7 +849,7 @@ fn sound(feed: Feed, notes: Notes, values: Arc<[AtomicU32]>) -> impl FnMut() + S
 
     // the run begins a note at the start of each step and ends it a little before the next.
     // the window draws the keys' own notes down itself, and is shown a host's here
-    let playing = shared::value(&values, HOST) > 0.5;
+    let playing = shared::value(&values, params.host.place()) > 0.5;
     let (step, within) = (block / STEP, block % STEP);
     if (!playing || within == DOWN_FOR)
       && let Some(note) = run_note.take()
@@ -965,12 +865,13 @@ fn sound(feed: Feed, notes: Notes, values: Arc<[AtomicU32]>) -> impl FnMut() + S
     }
     block = if playing { block + 1 } else { 0 };
 
-    let plain = |parameter: usize, axis: Axis| axis.plain(shared::value(&values, parameter));
+    let plain =
+      |parameter: Parameter, axis: Axis| axis.plain(shared::value(&values, parameter.place()));
     voice.advance([
-      plain(ATTACK, ATTACKS),
-      plain(DECAY, DECAYS),
-      plain(SUSTAIN, SUSTAINS),
-      plain(RELEASE, RELEASES),
+      plain(params.attack, ATTACKS),
+      plain(params.decay, DECAYS),
+      plain(params.sustain, SUSTAINS),
+      plain(params.release, RELEASES),
     ]);
     feed.set(LEVEL, voice.level);
     feed.set(ALONG, voice.along());
@@ -978,22 +879,24 @@ fn sound(feed: Feed, notes: Notes, values: Arc<[AtomicU32]>) -> impl FnMut() + S
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-  let mut settings = Settings::new("potpot synth", SIZE);
   let (feed, notes) = (Feed::new(SLOTS), Notes::new());
   feed.set(ALONG, -1.0);
   feed.set(PITCH, f32::from(REST));
   feed.set(STRUCK, 1.0);
-  (settings.feed, settings.notes) = (feed.clone(), notes.clone());
-  let (dials, controls) = wiring();
-  let (params, values) = shared::params(dials);
+  let dials = dials();
+  let values = shared::values(&dials);
+  let (panel, params) = panel(&values, dials, feed.clone(), notes.clone());
   if shared::window::file().is_some() {
     // a picture has the run playing, as a press on its button leaves it
-    shared::set(&values, HOST, 1.0);
+    shared::set(&values, params.host.place(), 1.0);
   }
   let sound = shared::window::Sound {
-    block: Box::new(sound(feed, notes, values)),
+    block: Box::new(sound(feed, notes, values, params)),
     every: BLOCK,
     pictured_after: PICTURED_AFTER,
   };
-  shared::window::run(settings, params, controls, Some(sound), Synth::new)
+  let (settings, params, controls, face) = panel.into_parts();
+  shared::window::run(settings, params, controls, Some(sound), |gpu| {
+    Lit::new(gpu, face)
+  })
 }
