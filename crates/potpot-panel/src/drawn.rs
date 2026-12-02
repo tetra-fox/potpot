@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use potpot::glam::{Mat4, Vec2, Vec3};
-use potpot::{Lamp, Material, Mesh, Object, parts};
+use potpot::{Lamp, Light, Material, Mesh, Object, parts};
 use potpot_window::controls::flat::Flat;
 use potpot_window::controls::interaction::Target;
 
@@ -24,6 +24,10 @@ pub struct Drawn {
   pub(crate) spots: Vec<Spot>,
   /// The flat shapes the window draws over the scene's picture.
   pub(crate) flat: Flat,
+  /// The light over the panel.
+  ///
+  /// It starts each frame as [`Panel::light`](crate::Panel::light) has it.
+  pub light: Light,
 }
 
 /// A round place on the panel that a press is on.
@@ -42,6 +46,11 @@ impl Drawn {
   pub fn extend(&mut self, objects: impl IntoIterator<Item = Object>) {
     self.objects.extend(objects);
     self.targets.resize(self.objects.len(), None);
+  }
+
+  /// Adds a lamp that lights the panel around it.
+  pub fn lamp(&mut self, lamp: Lamp) {
+    self.lamps.push(lamp);
   }
 
   /// Adds a round place that a press is on.
@@ -82,9 +91,7 @@ impl Drawn {
 
   /// Adds lettering `tall` points high, centered on a point.
   pub(crate) fn letters(&mut self, text: &str, at: Vec2, tall: f32, material: Material) {
-    // strokes wide enough to show when the lettering is small
-    let mesh = parts::legend(text, tall, (tall * 0.17).max(1.0));
-    self.put(mesh, at, material);
+    self.put(lettering(text, tall), at, material);
   }
 
   /// Adds the window a control's value is written in.
@@ -120,4 +127,10 @@ impl Drawn {
       self.place(&screw, turned, Material::chrome(Vec3::splat(0.8)), None);
     }
   }
+}
+
+/// Returns lettering `tall` points high, centered on the origin.
+pub(crate) fn lettering(text: &str, tall: f32) -> Mesh {
+  // strokes wide enough to show when the lettering is small
+  parts::legend(text, tall, (tall * 0.17).max(1.0))
 }

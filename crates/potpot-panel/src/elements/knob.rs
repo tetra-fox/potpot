@@ -25,7 +25,7 @@ impl<P> Panel<P> {
     let meshes = self.knob_meshes(knob);
     let materials = self.style.knob;
     let target = Some(Target::Control(control.place()));
-    self.elements.push(Box::new(move |frame, drawn| {
+    self.sheet().elements.push(Box::new(move |frame, drawn| {
       let turn = frame.value(parameter);
       let transform = parts::knob_transform(at.x, at.y, turn, parts::KNOB_SWEEP);
       for (mesh, material) in meshes.iter().zip(materials) {

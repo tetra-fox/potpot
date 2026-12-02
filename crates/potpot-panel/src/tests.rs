@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use potpot::glam::Vec2;
-use potpot::parts::{Knob, Meter, Screen};
-use potpot_window::Param;
+use potpot::parts::{Fader, Knob, Meter, Screen};
 use potpot_window::controls::flat::Flat;
-use potpot_window::controls::interaction::{Dial, Interaction, Target};
+use potpot_window::controls::interaction::{Control, Dial, Drag, Interaction, Target};
+use potpot_window::{Param, Settings};
 
 use crate::frame::Frame;
 use crate::{ControlId, Face, Panel, Parameter};
@@ -31,9 +31,14 @@ fn panel_of_two_knobs() -> (Panel<Param>, [Parameter; 2], [ControlId; 2]) {
 /// Returns a panel's face and what turns its controls.
 fn wired(panel: Panel<Param>) -> (Face, Interaction) {
   let (settings, params, wiring, face) = panel.into_parts();
+  (face, interaction(&settings, params, wiring))
+}
+
+/// Returns what turns a panel's controls.
+fn interaction(settings: &Settings, params: Vec<Param>, wiring: Vec<Control>) -> Interaction {
   let dials = params.into_iter().map(|param| param.dial).collect();
-  let interaction = Interaction::new(dials, wiring, settings.size, settings.scales);
-  (face, interaction)
+  let (size, scales) = (settings.size, settings.scales);
+  Interaction::paged(dials, wiring, size, scales, settings.pages, settings.page)
 }
 
 /// Returns two knobs with readouts, and what turns them.
@@ -43,8 +48,13 @@ fn two_knobs() -> (Face, Interaction, [ControlId; 2]) {
   (face, interaction, controls)
 }
 
-/// Lays out a face with each parameter at `values`.
+/// Lays out the first page of a face with each parameter at `values`.
 fn lay_out(face: &mut Face, interaction: &Interaction, values: &[f32]) {
+  lay_out_page(face, interaction, values, 0);
+}
+
+/// Lays out a page of a face with each parameter at `values`.
+fn lay_out_page(face: &mut Face, interaction: &Interaction, values: &[f32], page: usize) {
   let readings = interaction.readings(values);
   let frame = Frame {
     values,
@@ -52,13 +62,15 @@ fn lay_out(face: &mut Face, interaction: &Interaction, values: &[f32]) {
     edit: None,
     feed: &[],
     held: None,
+    arrow: None,
+    page,
   };
   face.frame(&frame, &mut Flat::default());
 }
 
 /// Returns the target the face's scene shows at a point.
 fn picked(face: &Face, at: Vec2) -> Option<Target> {
-  face.target_at(at, |at| face.scene.pick(at))
+  face.target_at(at, |at| face.shown().scene.pick(at))
 }
 
 #[test]
@@ -79,17 +91,18 @@ fn each_knob_and_readout_is_picked_as_its_own_control() {
 fn a_frame_replaces_the_moving_objects_and_keeps_the_fixed_ones() {
   let (mut face, interaction, _) = two_knobs();
   lay_out(&mut face, &interaction, &[0.0, 0.0]);
-  let first: Vec<_> = (face.scene.objects.iter())
+  let first: Vec<_> = (face.shown().scene.objects.iter())
     .map(|object| (Arc::clone(&object.mesh), object.transform))
     .collect();
   lay_out(&mut face, &interaction, &[1.0, 0.5]);
-  let objects = &face.scene.objects;
+  let page = face.shown();
+  let objects = &page.scene.objects;
   assert_eq!(objects.len(), first.len());
-  assert_eq!(face.targets.len(), objects.len());
+  assert_eq!(page.targets.len(), objects.len());
   for (place, (object, (mesh, transform))) in objects.iter().zip(&first).enumerate() {
     assert!(Arc::ptr_eq(&object.mesh, mesh));
     let moved = object.transform != *transform;
-    assert_eq!(moved, place >= face.fixed, "object {place}");
+    assert_eq!(moved, place >= page.fixed, "object {place}");
   }
 }
 
@@ -146,18 +159,57 @@ fn a_frame_replaces_the_lamps_and_spots_and_keeps_an_unchanged_layer() {
   panel.draw(move |frame, drawn| drawn.spot(spot_at(frame.value(first)), 6.0, target));
   let (mut face, interaction) = wired(panel);
   let layer = |face: &Face| {
-    let mut pictures = face.scene.objects.iter().map(|object| &object.picture);
+    let mut pictures = (face.shown().scene.objects.iter()).map(|object| &object.picture);
     let picture = pictures.find(|picture| !picture.is_empty());
     Arc::clone(&picture.expect("the screen has a picture")[0])
   };
 
   lay_out(&mut face, &interaction, &[0.0, 0.0]);
-  let (lamps, first_layer) = (face.scene.lamps.len(), layer(&face));
+  let (lamps, first_layer) = (face.shown().scene.lamps.len(), layer(&face));
   lay_out(&mut face, &interaction, &[0.0, 0.5]);
   assert!(Arc::ptr_eq(&layer(&face), &first_layer));
   lay_out(&mut face, &interaction, &[1.0, 0.5]);
   assert!(!Arc::ptr_eq(&layer(&face), &first_layer));
-  assert_eq!(face.scene.lamps.len(), lamps);
+  assert_eq!(face.shown().scene.lamps.len(), lamps);
   assert_eq!(picked(&face, spot_at(1.0)), Some(target));
   assert_ne!(picked(&face, spot_at(0.0)), Some(target));
+}
+
+#[test]
+fn a_control_on_the_second_page_is_picked_there_alone() {
+  let (mut panel, [first, _], [knob, _]) = panel_of_two_knobs();
+  panel.settings.pages = 2;
+  panel.page(1);
+  let [left, _] = KNOBS;
+  let behind = panel.knob(first, left, Knob::round(20.0, 20.0)).id();
+  let (settings, params, wiring, mut face) = panel.into_parts();
+  assert_eq!(settings.pages, 2);
+  let interaction = interaction(&settings, params, wiring);
+  let at = Vec2::from(left);
+  lay_out_page(&mut face, &interaction, &[0.5, 0.5], 0);
+  assert_eq!(picked(&face, at), Some(Target::Control(knob.place())));
+  lay_out_page(&mut face, &interaction, &[0.5, 0.5], 1);
+  assert_eq!(picked(&face, at), Some(Target::Control(behind.place())));
+}
+
+#[test]
+fn a_faders_cap_is_picked_where_its_value_puts_it() {
+  let mut panel = Panel::new("fader", [100.0, 200.0]);
+  let level = panel.param(Param::free(Dial::linear([0.0, 1.0], 0.0, None, 1, "")));
+  let (middle, travel) = (Vec2::new(50.0, 100.0), 120.0);
+  let cap = Fader::console(24.0, 30.0, 14.0);
+  let fader = panel.fader(level, middle, cap, travel).id();
+  let (settings, params, wiring, mut face) = panel.into_parts();
+  let drag = Drag::Along {
+    way: [0.0, -1.0],
+    turn: 1.0 / travel,
+  };
+  assert_eq!(wiring[fader.place()].feel.drag, drag);
+  let interaction = interaction(&settings, params, wiring);
+  let target = Some(Target::Control(fader.place()));
+  for value in [0.0, 0.25, 1.0] {
+    lay_out(&mut face, &interaction, &[value]);
+    let at = middle + Vec2::new(0.0, travel * (0.5 - value));
+    assert_eq!(picked(&face, at), target, "the cap at {value}");
+  }
 }

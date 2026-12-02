@@ -1,6 +1,6 @@
 //! The view of a frame that a panel's parts read.
 
-use potpot_window::controls::interaction::{Edit, Reading};
+use potpot_window::controls::interaction::{Edit, Reading, Target};
 
 use crate::{ControlId, Parameter};
 
@@ -20,6 +20,10 @@ pub struct Frame<'a> {
   pub(crate) feed: &'a [f32],
   /// The place of the control the left button holds down.
   pub(crate) held: Option<usize>,
+  /// The arrow the left button holds down, a [`Target::Decrement`] or a [`Target::Increment`].
+  pub(crate) arrow: Option<Target>,
+  /// The place of the page shown among the panel's pages.
+  pub(crate) page: usize,
 }
 
 impl<'a> Frame<'a> {
@@ -42,6 +46,11 @@ impl<'a> Frame<'a> {
   /// Returns whether the left button holds a control down.
   pub fn held(&self, control: ControlId) -> bool {
     self.held == Some(control.place())
+  }
+
+  /// Returns whether the left button holds an arrow down.
+  pub(crate) fn arrow_held(&self, arrow: Target) -> bool {
+    self.arrow == Some(arrow)
   }
 
   /// Returns what a control shows.

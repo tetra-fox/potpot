@@ -22,8 +22,9 @@ impl<P> Panel<P> {
   ) {
     let foot = foot.into();
     let [segment, seat] = self.meter_meshes(meter);
-    self.fixed.extend(meter.seats(&seat, foot.x, foot.y));
-    self.elements.push(Box::new(move |frame, drawn| {
+    let sheet = self.sheet();
+    sheet.fixed.extend(meter.seats(&seat, foot.x, foot.y));
+    sheet.elements.push(Box::new(move |frame, drawn| {
       let shown = level(frame);
       drawn.extend(meter.lights(&segment, foot.x, foot.y, shown, None));
       drawn.lamps.extend(meter.lamp(foot.x, foot.y, shown));

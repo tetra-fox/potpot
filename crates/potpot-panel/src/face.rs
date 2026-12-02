@@ -1,11 +1,11 @@
-//! A panel's scene over frames, and the skin that draws it.
+//! A panel's scenes over frames, and the skin that draws them.
 
 use std::fmt;
 use std::mem;
 use std::sync::Arc;
 
 use potpot::glam::Vec2;
-use potpot::{Place, Renderer, Scene};
+use potpot::{Light, Place, Renderer, Scene};
 use potpot_window::controls::Point;
 use potpot_window::controls::flat::Flat;
 use potpot_window::controls::interaction::Target;
@@ -28,12 +28,12 @@ pub(crate) struct Screen {
   pub(crate) layers: Vec<Layer>,
 }
 
-/// A panel's scene and the parts that move in it.
+/// A page's scene and the parts that move in it.
 ///
 /// The objects and lamps that never move come first in the scene and are kept from frame to
 /// frame. Each frame drops the ones after them, and the moving parts add theirs again as the
 /// frame has them.
-pub struct Face {
+pub(crate) struct Page {
   pub(crate) scene: Scene,
   /// What a press on each of the scene's objects is on.
   pub(crate) targets: Vec<Option<Target>>,
@@ -47,8 +47,8 @@ pub struct Face {
   screens: Vec<Screen>,
 }
 
-impl Face {
-  /// Creates the face of a scene.
+impl Page {
+  /// Creates the page of a scene.
   ///
   /// The scene holds the fixed objects and lamps alone.
   ///
@@ -70,10 +70,10 @@ impl Face {
     }
   }
 
-  /// Lays out the scene as `frame` has it.
+  /// Lays out the scene as `frame` has it, under `light` unless a part changes it.
   ///
   /// The flat shapes of the moving parts go in `over`.
-  pub(crate) fn frame(&mut self, frame: &Frame<'_>, over: &mut Flat) {
+  fn frame(&mut self, frame: &Frame<'_>, light: Light, over: &mut Flat) {
     self.scene.objects.truncate(self.fixed);
     self.targets.truncate(self.fixed);
     self.scene.lamps.truncate(self.fixed_lamps);
@@ -84,6 +84,7 @@ impl Face {
       lamps: mem::take(&mut self.scene.lamps),
       spots: mem::take(&mut self.spots),
       flat: mem::take(over),
+      light,
     };
     for element in &mut self.elements {
       element(frame, &mut drawn);
@@ -95,6 +96,7 @@ impl Face {
     self.scene.objects = drawn.objects;
     self.targets = drawn.targets;
     self.scene.lamps = drawn.lamps;
+    self.scene.light = drawn.light;
     self.spots = drawn.spots;
     *over = drawn.flat;
   }
@@ -103,11 +105,7 @@ impl Face {
   ///
   /// The last spot that reaches the point has it. With none, `pick` returns the object seen at
   /// the point, by its place in the scene.
-  pub(crate) fn target_at(
-    &self,
-    at: Vec2,
-    pick: impl FnOnce(Vec2) -> Option<usize>,
-  ) -> Option<Target> {
+  fn target_at(&self, at: Vec2, pick: impl FnOnce(Vec2) -> Option<usize>) -> Option<Target> {
     let spot = (self.spots.iter()).rfind(|spot| spot.at.distance(at) <= spot.reach);
     match spot {
       Some(spot) => Some(spot.target),
@@ -116,13 +114,58 @@ impl Face {
   }
 }
 
+/// A panel's pages and the parts that move on them.
+pub struct Face {
+  pages: Vec<Page>,
+  /// The light over the panel, which a part may change for a frame.
+  light: Light,
+  /// The place of the page last laid out.
+  shown: usize,
+}
+
+impl Face {
+  /// Creates the face of a panel's pages under `light`.
+  ///
+  /// `shown` is the page shown first.
+  pub(crate) fn new(pages: Vec<Page>, light: Light, shown: usize) -> Self {
+    Self {
+      pages,
+      light,
+      shown,
+    }
+  }
+
+  /// Lays out the page `frame` shows, as it has it.
+  ///
+  /// The flat shapes of the moving parts go in `over`.
+  pub(crate) fn frame(&mut self, frame: &Frame<'_>, over: &mut Flat) {
+    self.shown = frame.page;
+    self.pages[frame.page].frame(frame, self.light, over);
+  }
+
+  /// Returns the page last laid out.
+  pub(crate) fn shown(&self) -> &Page {
+    &self.pages[self.shown]
+  }
+
+  /// Returns the [`Target`] at a point of the page last laid out.
+  ///
+  /// The last spot that reaches the point has it. With none, `pick` returns the object seen at
+  /// the point, by its place in the page's scene.
+  pub(crate) fn target_at(
+    &self,
+    at: Vec2,
+    pick: impl FnOnce(Vec2) -> Option<usize>,
+  ) -> Option<Target> {
+    self.shown().target_at(at, pick)
+  }
+}
+
 impl fmt::Debug for Face {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.debug_struct("Face")
-      .field("objects", &self.scene.objects.len())
-      .field("fixed", &self.fixed)
-      .field("elements", &self.elements.len())
-      .field("screens", &self.screens.len())
+      .field("pages", &self.pages.len())
+      .field("shown", &self.shown)
       .finish_non_exhaustive()
   }
 }
@@ -160,9 +203,12 @@ impl Skin for Lit {
       edit: view.edit,
       feed: view.feed,
       held: view.held,
+      arrow: view.arrow,
+      page: view.page,
     };
     self.face.frame(&frame, over);
-    (self.renderer).prepare(gpu.device, gpu.queue, &self.face.scene, view.pixels);
+    let scene = &self.face.shown().scene;
+    (self.renderer).prepare(gpu.device, gpu.queue, scene, view.pixels);
   }
 
   fn draw(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, place: [u32; 4]) {

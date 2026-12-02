@@ -8,16 +8,18 @@ use potpot_window::controls::flat::Flat;
 
 use crate::face::Layer;
 use crate::frame::Frame;
-use crate::{Panel, ScreenId};
+use crate::{Panel, ScreenId, Style};
 
 /// A screen set into a panel.
 pub(crate) struct Mounted {
   screen: Screen,
   /// The screen's middle on the panel.
   at: Vec2,
+  /// The place of the page the screen is on.
+  pub(crate) page: usize,
   /// The place of the screen's face.
   ///
-  /// It is among the panel's fixed objects, not counting the plate.
+  /// It is among the page's fixed objects, not counting the plate.
   pub(crate) face: usize,
   /// The layers of its picture, the first at the bottom.
   pub(crate) layers: Vec<Layer>,
@@ -31,12 +33,15 @@ impl<P> Panel<P> {
   /// adds.
   pub fn screen(&mut self, screen: Screen, at: impl Into<Vec2>) -> ScreenId {
     let at = at.into();
-    let face = self.fixed.objects.len();
-    self.fixed.put(screen.face(), at, self.style.glass);
-    self.fixed.put(screen.bezel(), at, self.style.bezel);
+    let Style { glass, bezel, .. } = self.style;
+    let fixed = &mut self.sheet().fixed;
+    let face = fixed.objects.len();
+    fixed.put(screen.face(), at, glass);
+    fixed.put(screen.bezel(), at, bezel);
     self.screens.push(Mounted {
       screen,
       at,
+      page: self.page,
       face,
       layers: Vec::new(),
     });
@@ -78,7 +83,7 @@ impl<P> Panel<P> {
 
   /// Adds the light a screen's picture throws.
   ///
-  /// It falls on the panel around the screen.
+  /// It falls on the panel around the screen, on the screen's page.
   ///
   /// The light is `color` at `level`, from zero to one.
   ///
@@ -86,8 +91,10 @@ impl<P> Panel<P> {
   ///
   /// Panics if `screen` is not one of this panel's.
   pub fn glow(&mut self, screen: ScreenId, color: Vec3, level: f32) {
-    let Mounted { screen, at, .. } = *self.mounted(screen);
-    (self.fixed.lamps).extend(screen.lamps(at.x, at.y, color, level));
+    let Mounted {
+      screen, at, page, ..
+    } = *self.mounted(screen);
+    (self.pages[page].fixed.lamps).extend(screen.lamps(at.x, at.y, color, level));
   }
 
   /// Returns one of this panel's screens.

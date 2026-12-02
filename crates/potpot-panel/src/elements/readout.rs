@@ -15,8 +15,9 @@ impl<P> Placed<'_, P> {
     let style = self.panel.style;
     let middle = self.at + Vec2::new(0.0, style.readout_below);
     let control = self.control;
-    (self.panel.fixed).readout(middle, style.readout_half, control);
-    (self.panel.elements).push(Box::new(move |frame, drawn| {
+    let sheet = self.panel.sheet();
+    sheet.fixed.readout(middle, style.readout_half, control);
+    sheet.elements.push(Box::new(move |frame, drawn| {
       written(&mut drawn.flat, frame, control, middle, &style);
     }));
     self
@@ -26,7 +27,13 @@ impl<P> Placed<'_, P> {
 /// Adds a control's value, or the value being typed into it.
 ///
 /// It is centered on `middle`, flat over the glass of the control's readout.
-fn written(over: &mut Flat, frame: &Frame<'_>, control: ControlId, middle: Vec2, style: &Style) {
+pub(crate) fn written(
+  over: &mut Flat,
+  frame: &Frame<'_>,
+  control: ControlId,
+  middle: Vec2,
+  style: &Style,
+) {
   let tall = style.readout_tall;
   let weight = (tall * 0.15).max(1.0);
   let ink = style.readout_ink;

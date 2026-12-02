@@ -6,6 +6,10 @@
 //! the panel in a window. [`Panel::into_parts`] hands over what [`window::open`] takes instead,
 //! with the panel's [`Face`] for a [`Lit`] to draw.
 //!
+//! Faders, switches, buttons, pads, selectors and steppers are added the same way. A panel with
+//! more than one page sets [`Settings::pages`], and [`Panel::page`] chooses the page that parts
+//! land on.
+//!
 //! [`Panel::screen`] adds a screen, whose picture [`Panel::layer`] draws in layers.
 //! [`Panel::control`] adds a control with nothing drawn for it, and [`Panel::draw`] adds the
 //! caller's own drawing to each [`Frame`].
@@ -51,7 +55,7 @@ use potpot_window::{Opened, Opening, Param, Settings, baseview};
 
 pub use crate::drawn::Drawn;
 use crate::elements::Mounted;
-pub use crate::elements::Wired;
+pub use crate::elements::{Glow, Wired};
 use crate::face::Element;
 pub use crate::face::{Face, Lit};
 pub use crate::frame::Frame;
@@ -130,6 +134,26 @@ pub struct Style {
   pub glass: Material,
   /// The material of the bezel around a screen.
   pub bezel: Material,
+  /// The rubber of buttons, keys and the pucks of pads.
+  pub rubber: Material,
+  /// The rubber of a selector's chosen key.
+  pub chosen: Material,
+  /// The ink of the lettering on keys.
+  pub key_ink: Material,
+  /// The height of the lettering on keys, in points.
+  pub key_tall: f32,
+  /// The width of the dark gap around a button or a key, in points.
+  pub gap: f32,
+  /// The materials of a fader's cap and of its stripe.
+  pub cap: [Material; 2],
+  /// The width of a fader's slot in points.
+  pub slot: f32,
+  /// The material of a switch's collar and of a pad's rim.
+  pub chrome: Material,
+  /// The material of a pad's surface.
+  pub surface: Material,
+  /// The material of the frame around a selector's keys.
+  pub selector: Material,
 }
 
 impl Default for Style {
@@ -140,7 +164,14 @@ impl Default for Style {
   ///   letters 7 points tall.
   /// - Screens are the glass of a vacuum fluorescent display with cells a point and a half
   ///   apart, in a black glossy bezel.
+  /// - Buttons, keys and pucks are pale rubber, and a selector's chosen key is lit amber.
+  ///   Lettering on keys is 7 points tall in near black ink.
+  /// - Buttons and keys sit in a dark gap 2 points wide.
+  /// - Faders have a black glossy cap with a white stripe, in a slot 5 points wide.
+  /// - Collars and rims are chrome, pads have a black glossy surface, and selectors a darker
+  ///   chrome frame.
   fn default() -> Self {
+    let rubber = Material::silicone(Vec3::splat(0.62));
     Self {
       ink: Material::ink(Vec3::splat(0.88)),
       knob: [
@@ -157,6 +188,20 @@ impl Default for Style {
       selected: [0.45, 0.28, 0.05, 1.0],
       glass: Material::display_glass(Vec3::new(0.012, 0.016, 0.018), 1.5),
       bezel: Material::glossy(BLACK),
+      rubber,
+      // lit evenly and low, so that no hot middle or bloom covers the ink on it
+      chosen: rubber.lit(Vec3::new(1.0, 0.66, 0.14), 0.35, 0.0),
+      key_ink: Material::ink(Vec3::splat(0.06)),
+      key_tall: 7.0,
+      gap: 2.0,
+      cap: [
+        Material::glossy(Vec3::splat(0.04)),
+        Material::matte(Vec3::splat(0.9)),
+      ],
+      slot: 5.0,
+      chrome: Material::chrome(Vec3::splat(0.8)),
+      surface: Material::glossy(Vec3::splat(0.02)),
+      selector: Material::chrome(Vec3::splat(0.7)),
     }
   }
 }
@@ -183,10 +228,12 @@ pub struct Panel<P> {
   pub style: Style,
   params: Vec<P>,
   controls: Vec<Control>,
-  /// The objects that never move.
-  fixed: Drawn,
-  /// The parts that are drawn again for each frame.
-  elements: Vec<Element>,
+  /// The parts on each page so far.
+  ///
+  /// A page past the last here has none yet.
+  pages: Vec<Sheet>,
+  /// The place of the page that parts added next land on.
+  page: usize,
   /// The meshes of each knob made so far.
   ///
   /// Knobs alike share them.
@@ -217,8 +264,8 @@ impl<P> Panel<P> {
       style: Style::default(),
       params: Vec::new(),
       controls: Vec::new(),
-      fixed: Drawn::default(),
-      elements: Vec::new(),
+      pages: Vec::new(),
+      page: 0,
       knobs: Vec::new(),
       meters: Vec::new(),
       screens: Vec::new(),
@@ -231,36 +278,68 @@ impl<P> Panel<P> {
     Parameter(self.params.len() - 1)
   }
 
+  /// Sets the page that the parts added next land on.
+  ///
+  /// The page is known by its place among the panel's pages, of which
+  /// [`Settings::pages`] has the count. Parts land on the first page until this is called.
+  ///
+  /// # Panics
+  ///
+  /// Panics if `page` is not one of the panel's pages.
+  pub fn page(&mut self, page: usize) {
+    assert!(page < self.settings.pages, "the page is one of the panel's");
+    self.page = page;
+  }
+
   /// Returns the panel's settings, parameters, controls and face.
   ///
   /// They are what [`window::open`] and [`window::picture`] take, with a [`Lit`] made from the
-  /// face as the skin.
-  pub fn into_parts(self) -> (Settings, Vec<P>, Vec<Control>, Face) {
+  /// face as the skin. Each page has the plate under its parts.
+  ///
+  /// # Panics
+  ///
+  /// Panics if a part is on a page past the count of [`Settings::pages`].
+  pub fn into_parts(mut self) -> (Settings, Vec<P>, Vec<Control>, Face) {
+    let count = self.settings.pages;
+    assert!(
+      self.pages.len() <= count,
+      "every page with parts is one of the panel's"
+    );
+    self.pages.resize_with(count, Sheet::default);
+    let mut screens: Vec<Vec<face::Screen>> = (0..count).map(|_| Vec::new()).collect();
     let size = Vec2::from(self.settings.size);
-    let mut fixed = Drawn::default();
+    let mut plate = Drawn::default();
     if let Some(material) = self.plate {
-      fixed.put(parts::plate(size.x, size.y, PLATE), Vec2::ZERO, material);
+      plate.put(parts::plate(size.x, size.y, PLATE), Vec2::ZERO, material);
     }
     // the plate comes before the objects the screens' faces were counted among
-    let ahead = fixed.objects.len();
-    fixed.objects.extend(self.fixed.objects);
-    fixed.targets.extend(self.fixed.targets);
-    let screens = (self.screens.into_iter())
-      .map(|mounted| face::Screen {
+    let ahead = plate.objects.len();
+    for mounted in self.screens {
+      screens[mounted.page].push(face::Screen {
         face: ahead + mounted.face,
         layers: mounted.layers,
+      });
+    }
+    let pages = (self.pages.into_iter().zip(screens))
+      .map(|(sheet, screens)| {
+        // each page's scene has its plate, whose mesh they share
+        let mut objects = plate.objects.clone();
+        objects.extend(sheet.fixed.objects);
+        let mut targets = plate.targets.clone();
+        targets.extend(sheet.fixed.targets);
+        let scene = Scene {
+          size,
+          heights: self.heights,
+          lean: self.lean,
+          light: self.light,
+          look: self.look,
+          objects,
+          lamps: sheet.fixed.lamps,
+        };
+        face::Page::new(scene, targets, sheet.elements, screens)
       })
       .collect();
-    let scene = Scene {
-      size,
-      heights: self.heights,
-      lean: self.lean,
-      light: self.light,
-      look: self.look,
-      objects: fixed.objects,
-      lamps: self.fixed.lamps,
-    };
-    let face = Face::new(scene, fixed.targets, self.elements, screens);
+    let face = Face::new(pages, self.light, self.settings.page);
     (self.settings, self.params, self.controls, face)
   }
 
@@ -275,11 +354,29 @@ impl<P> Panel<P> {
     parameter.place()
   }
 
-  /// Adds a control and returns it.
-  fn push_control(&mut self, control: Control) -> ControlId {
+  /// Adds a control on the page parts land on, and returns it.
+  fn push_control(&mut self, mut control: Control) -> ControlId {
+    control.page = self.page;
     self.controls.push(control);
     ControlId(self.controls.len() - 1)
   }
+
+  /// Returns the parts so far on the page that parts land on.
+  fn sheet(&mut self) -> &mut Sheet {
+    if self.pages.len() <= self.page {
+      self.pages.resize_with(self.page + 1, Sheet::default);
+    }
+    &mut self.pages[self.page]
+  }
+}
+
+/// The parts on one of a panel's pages, as they are added.
+#[derive(Default)]
+struct Sheet {
+  /// The objects that never move.
+  fixed: Drawn,
+  /// The parts that are drawn again for each frame.
+  elements: Vec<Element>,
 }
 
 impl Panel<Param> {
@@ -295,6 +392,10 @@ impl Panel<Param> {
   /// Returns an error if the system cannot make the window.
   ///
   /// Returns an error if the window cannot be set up in it.
+  ///
+  /// # Panics
+  ///
+  /// Panics if a part is on a page past the count of [`Settings::pages`].
   pub fn open<W: HasWindowHandle>(
     self,
     opening: Opening<'_, W>,
@@ -312,6 +413,7 @@ impl<P> fmt::Debug for Panel<P> {
       .field("settings", &self.settings)
       .field("parameters", &self.params.len())
       .field("controls", &self.controls)
+      .field("page", &self.page)
       .finish_non_exhaustive()
   }
 }
