@@ -171,9 +171,9 @@ impl<P> Panel<P> {
   /// Creates a panel called `title`, `size` points wide and high.
   ///
   /// The panel has no parameters and no parts yet. It is lit by [`Light::default`] and looks as
-  /// [`Look::default`] has it. Its heights reach from 8 points under the plate to 40 over it,
-  /// and it leans a quarter of a point up the picture for each point of height, so that the
-  /// fronts of its parts show. Its plate is dark brushed metal, and its parts take
+  /// [`Look::default`] has it. Its heights reach from 8 points under the plate's face to 40
+  /// over it, and it leans a quarter of a point up the picture for each point of height, so that
+  /// the fronts of its parts show. Its plate is dark brushed metal, and its parts take
   /// [`Style::default`].
   pub fn new(title: impl Into<String>, size: Point) -> Self {
     Self {
