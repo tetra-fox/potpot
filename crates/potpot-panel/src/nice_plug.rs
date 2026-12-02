@@ -2,17 +2,30 @@
 
 use std::sync::Arc;
 
-use nice_plug::params::Params;
+use nice_plug::params::{Param, Params};
+use potpot_window::controls::interaction::Readout;
 use potpot_window::nice_plug::{Bound, Editor, Misbound};
 use potpot_window::{Gpu, Remembered};
 
-use crate::{Lit, Panel};
+use crate::{Lit, Panel, Parameter};
+
+impl Panel<Bound> {
+  /// Adds a plugin's parameter, moved by its own steps.
+  ///
+  /// The parts the parameter is given set the way it is turned and its readout.
+  pub fn bind(&mut self, param: &impl Param) -> Parameter {
+    // the panel's parts are its controls, so the readout here is never read
+    self.param(Bound::new(param, Readout::new(self.style.readout_room)))
+  }
+}
 
 /// Creates a plugin's editor for the panel `build` makes.
 ///
-/// `build` is given `params` and adds a [`Bound`] for each of the panel's parameters. It is
-/// called once here and again each time the editor opens, and has to make the same panel each
-/// time. The size the user gives the window is kept in `remembered`.
+/// `build` is given `params` and adds a [`Bound`] for each of the panel's parameters, most simply
+/// with [`Panel::bind`]. Of a [`Bound`] the panel takes its parameter and `step` alone, and the
+/// way a part is turned is set on the part. `build` is called once here and again each time the
+/// editor opens, and has to make the same panel each time. The size the user gives the window
+/// is kept in `remembered`.
 ///
 /// # Errors
 ///
@@ -37,8 +50,7 @@ use crate::{Lit, Panel};
 /// use potpot_panel::nice_plug::editor;
 /// use potpot_panel::potpot::parts::Knob;
 /// use potpot_panel::window::Remembered;
-/// use potpot_panel::window::controls::interaction::Readout;
-/// use potpot_panel::window::nice_plug::{Bound, Misbound};
+/// use potpot_panel::window::nice_plug::Misbound;
 ///
 /// #[derive(Params)]
 /// struct Gain {
@@ -51,7 +63,7 @@ use crate::{Lit, Panel};
 /// });
 /// let editor = editor(params, Remembered::new(1.0), |params| {
 ///   let mut panel = Panel::new("gain", [200.0, 150.0]);
-///   let gain = panel.param(Bound::new(&params.gain, Readout::new(8)));
+///   let gain = panel.bind(&params.gain);
 ///   let knob = Knob::chicken_head(22.0, 18.0);
 ///   panel.knob(gain, [100.0, 55.0], knob).label("GAIN").readout();
 ///   panel
