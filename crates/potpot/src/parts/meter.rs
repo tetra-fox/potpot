@@ -14,7 +14,7 @@ use crate::scene::{Lamp, Object};
 /// The lights are in three colors from the bottom, green, yellow and red unless set otherwise, each
 /// the end of its own light pipe set nearly flush in the panel. The meter runs up the panel from
 /// its foot at the origin.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Meter {
   /// The count of lights.
   pub segments: u32,
