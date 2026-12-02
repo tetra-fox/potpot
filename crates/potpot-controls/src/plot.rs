@@ -1,7 +1,7 @@
 //! Pictures on a screen, placed by part or by plain value.
 
 use crate::axis::Axis;
-use crate::flat::{Color, Flat};
+use crate::flat::{Color, Dashes, Flat};
 use crate::{Point, stroke};
 
 /// The part of a screen its picture is drawn in.
@@ -146,6 +146,23 @@ impl Chart {
       flat.legend(name, [left, y - (height + 3.0)], height, 1.0, color);
     }
   }
+
+  /// Adds a tint over a range of plain values across.
+  ///
+  /// The tint is a rectangle in `tint` from the foot to the top, between the two values of
+  /// `range` in either order. Over it a line in `edge`, dashed as `dashes` says, runs from the
+  /// foot to the top at each value. A value past either end of the axis gets no line, as it
+  /// gets none from [`lines`](Self::lines), and the tint stops at that end.
+  pub fn range(&self, flat: &mut Flat, range: [f32; 2], tint: Color, dashes: Dashes, edge: Color) {
+    let [from, to] = range.map(|value| self.across.turn(value));
+    let (left, right) = (from.min(to), from.max(to));
+    flat.rect(self.plot.at([left, 1.0]), self.plot.at([right, 0.0]), tint);
+    for value in range.into_iter().filter(|value| self.across.holds(*value)) {
+      let x = self.across.turn(value);
+      let line = [self.plot.at([x, 0.0]), self.plot.at([x, 1.0])];
+      flat.dashed(&line, 1.0, dashes, edge);
+    }
+  }
 }
 
 #[cfg(test)]
@@ -221,5 +238,38 @@ mod tests {
     let x = chart.at([200.0, 0.0])[0];
     let y = chart.at([20.0, -6.0])[1];
     assert_eq!(lines, [[[x, 120.0], [x, 20.0]], [[10.0, y], [310.0, y]]]);
+  }
+
+  #[test]
+  fn a_range_tints_between_its_values_then_dashes_each_on_the_axis() {
+    let chart = Chart {
+      plot: PLOT,
+      across: Axis::log([20.0, 20000.0]),
+      up: Axis::linear([0.0, 1.0]),
+    };
+    let dashes = Dashes {
+      length: 4.0,
+      gap: 3.0,
+    };
+    let (tint, edge) = ([1.0, 0.6, 0.1, 0.2], [0.8, 0.5, 0.1, 1.0]);
+    let drawn = |range: [f32; 2]| {
+      let mut flat = Flat::default();
+      chart.range(&mut flat, range, tint, dashes, edge);
+      flat
+    };
+    // a rect between two places across, then a dashed line up at each of `lines`
+    let expected = |[left, right]: [f32; 2], lines: &[f32]| {
+      let mut flat = Flat::default();
+      flat.rect([left, 20.0], [right, 120.0], tint);
+      for &x in lines {
+        flat.dashed(&[[x, 120.0], [x, 20.0]], 1.0, dashes, edge);
+      }
+      flat
+    };
+    let [low, high] = [200.0, 2000.0].map(|hertz| chart.at([hertz, 0.0])[0]);
+    assert_eq!(drawn([200.0, 2000.0]), expected([low, high], &[low, high]));
+    assert_eq!(drawn([2000.0, 200.0]), expected([low, high], &[high, low]));
+    // the end past the axis has no line, and the tint stops at the axis's end
+    assert_eq!(drawn([2000.0, 50000.0]), expected([high, 310.0], &[high]));
   }
 }
