@@ -39,7 +39,7 @@ use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
 use potpot_window::controls::interaction::{Dial, Push, Target};
 use potpot_window::controls::layout::{self, Pack};
-use potpot_window::controls::plot::Plot;
+use potpot_window::controls::plot::{Chart, Plot};
 use potpot_window::controls::response::{self, Band, Kind};
 use potpot_window::controls::stroke;
 use potpot_window::{Feed, Param};
@@ -158,6 +158,15 @@ const SPECTRUM: Color = [0.04, 0.2, 0.24, 1.0];
 /// Returns the picture's place on the screen.
 fn plot() -> Plot {
   Screen::new(GLASS.x, GLASS.y).plot(SCREEN, INSET)
+}
+
+/// Returns the chart of frequencies across the picture with `up` up it.
+fn chart(up: Axis) -> Chart {
+  Chart {
+    plot: plot(),
+    across: HERTZ,
+    up,
+  }
 }
 
 /// Where a band's parts are across the panel.
@@ -311,11 +320,8 @@ fn bin_place(bin: usize) -> f32 {
 /// The region lies under how loud each frequency is. `bins` is how loud the sound is at each
 /// of its frequencies, in decibels.
 fn spectrum(bins: &[f32]) -> Flat {
-  let (mut flat, plot) = (Flat::default(), plot());
-  let edge: Vec<[f32; 2]> = (bins.iter().enumerate())
-    .map(|(bin, loud)| plot.at([bin_place(bin), LOUDNESS.turn(*loud)]))
-    .collect();
-  flat.area(&edge, plot.max[1], SPECTRUM);
+  let (mut flat, chart) = (Flat::default(), chart(LOUDNESS));
+  chart.plot.fill(&mut flat, &chart.spread(bins), SPECTRUM);
   flat
 }
 
@@ -323,39 +329,18 @@ fn spectrum(bins: &[f32]) -> Flat {
 ///
 /// There is a line for each tenfold step of frequency and for each six decibels.
 fn grid() -> Flat {
-  let (mut flat, plot) = (Flat::default(), plot());
+  let (mut flat, chart) = (Flat::default(), chart(DECIBELS));
   let hertz = [(100.0, "100"), (1000.0, "1K"), (10000.0, "10K")];
-  for (frequency, _) in hertz {
-    let place = HERTZ.turn(frequency);
-    flat.line(
-      plot.at([place, 0.0]),
-      plot.at([place, 1.0]),
-      1.0,
-      shared::GRID,
-    );
-  }
-  let decibels = [
-    (-12.0, "-12"),
-    (-6.0, ""),
-    (0.0, "0"),
-    (6.0, ""),
-    (12.0, "+12"),
-  ];
-  for (gain, _) in decibels {
-    let up = DECIBELS.turn(gain);
-    flat.line(plot.at([0.0, up]), plot.at([1.0, up]), 1.0, shared::GRID);
-  }
+  let decibels = [-12.0, -6.0, 0.0, 6.0, 12.0];
+  chart.lines(
+    &mut flat,
+    &hertz.map(|(frequency, _)| frequency),
+    &decibels,
+    shared::GRID,
+  );
   // after every line, so that the two colors are two objects on the screen
-  for (frequency, name) in hertz {
-    let [x, y] = plot.at([HERTZ.turn(frequency), 0.0]);
-    flat.legend(name, [x + 4.0, y - 10.0], 6.0, 1.0, LABELS);
-  }
-  for (gain, name) in decibels {
-    let [x, y] = plot.at([1.0, DECIBELS.turn(gain)]);
-    // at the right
-    let left = x - 2.0 - stroke::width(name.chars().count(), 6.0);
-    flat.legend(name, [left, y - 9.0], 6.0, 1.0, LABELS);
-  }
+  let named = [(-12.0, "-12"), (0.0, "0"), (12.0, "+12")];
+  chart.names(&mut flat, &hertz, &named, 6.0, LABELS);
   flat
 }
 
