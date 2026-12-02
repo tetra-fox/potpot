@@ -68,6 +68,8 @@ pub use potpot_window as window;
 ///
 /// It is sRGB, and gives back about two hundredths of the light, as black plastic does.
 const BLACK: Vec3 = Vec3::new(0.17, 0.17, 0.18);
+/// The amber of readouts and of chosen and played keys.
+const AMBER: Vec3 = Vec3::new(1.0, 0.66, 0.14);
 /// The color of the dark gap around what is set into a panel.
 const SEAT: Vec3 = Vec3::splat(0.012);
 /// The thickness of the panel's plate in points.
@@ -195,13 +197,13 @@ impl Default for Style {
       readout_half: Vec2::new(32.0, 10.0),
       readout_tall: 7.0,
       readout_room: 8,
-      readout_ink: [1.0, 0.66, 0.14, 1.0],
+      readout_ink: AMBER.extend(1.0).to_array(),
       selected: [0.45, 0.28, 0.05, 1.0],
       glass: Material::display_glass(Vec3::new(0.012, 0.016, 0.018), 1.5),
       bezel: Material::glossy(BLACK),
       rubber,
       // lit evenly and low, so that no hot middle or bloom covers the ink on it
-      chosen: rubber.lit(Vec3::new(1.0, 0.66, 0.14), 0.35, 0.0),
+      chosen: rubber.lit(AMBER, 0.35, 0.0),
       key_ink: Material::ink(Vec3::splat(0.06)),
       key_tall: 7.0,
       gap: 2.0,
@@ -217,7 +219,7 @@ impl Default for Style {
         Material::glossy(Vec3::new(0.95, 0.94, 0.9)),
         Material::glossy(BLACK),
       ],
-      played: Vec3::new(1.0, 0.66, 0.14),
+      played: AMBER,
     }
   }
 }
