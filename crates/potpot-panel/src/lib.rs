@@ -251,8 +251,9 @@ impl Panel<Param> {
   /// Returns an error if a side of the panel's size is not a finite number of points, one at
   /// least.
   ///
-  /// Returns an error if the system cannot make the window, or the window cannot be set up in
-  /// it.
+  /// Returns an error if the system cannot make the window.
+  ///
+  /// Returns an error if the window cannot be set up in it.
   pub fn open<W: HasWindowHandle>(
     self,
     opening: Opening<'_, W>,
