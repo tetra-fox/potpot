@@ -1,4 +1,4 @@
-//! Colors, screen drawing and parameter values that the examples share.
+//! Colors, lettering and parameter values that the examples share.
 //!
 //! An example includes this with `mod shared;` and keeps what is its own: its parameters, its
 //! controls and where everything stands.
@@ -12,7 +12,7 @@ use potpot::Mesh;
 use potpot::glam::Vec3;
 use potpot::parts;
 use potpot_window::Param;
-use potpot_window::controls::flat::{Color, Flat};
+use potpot_window::controls::flat::Color;
 use potpot_window::controls::interaction::Dial;
 use potpot_window::controls::layout::{self, Pack};
 
@@ -48,18 +48,6 @@ pub fn lettering(text: &str, tall: f32) -> Mesh {
 pub fn centered<const N: usize>(span: [f32; 2], slot: f32) -> [f32; N] {
   let slots = layout::pack(span, &[slot; N], Pack::Center);
   std::array::from_fn(|place| layout::middle(slots[place]))
-}
-
-/// Adds a dot for something on a screen that is dragged.
-///
-/// The dot is a ring of `color` `reach` out from `at`, and filled while `held`.
-pub fn dot(flat: &mut Flat, at: [f32; 2], reach: f32, color: Color, held: bool) {
-  flat.line(at, at, reach * 2.0, color);
-  if !held {
-    let [red, green, blue, cover] = color;
-    let dark = [red * 0.1, green * 0.1, blue * 0.1, cover];
-    flat.line(at, at, reach, dark);
-  }
 }
 
 /// Returns where each of `dials` stands at first.
