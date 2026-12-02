@@ -262,7 +262,7 @@ fn button_rubber() -> Material {
   Material::silicone(Vec3::new(0.62, 0.62, 0.60))
 }
 
-/// Returns the pale rubber of keys and buttons.
+/// Returns the pale rubber of keys and of the lit pad.
 fn rubber() -> Material {
   Material::silicone(Vec3::splat(0.62))
 }
