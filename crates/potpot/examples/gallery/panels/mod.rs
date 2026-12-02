@@ -27,7 +27,7 @@ use potpot::parts::{self, Tabs};
 use potpot::{Lamp, Light, Look, Material, Mesh, Object, Scene};
 use potpot_controls::interaction::Target;
 
-use self::shared::{ALUMINUM, BLACK, SEAT, key, key_ink, lettering};
+use self::shared::{ALUMINUM, BLACK, SEAT, lettering};
 
 /// The width and height of a page, under the tabs.
 const PAGE: Vec2 = Vec2::new(1024.0, 640.0);
@@ -260,6 +260,30 @@ const KEY_LETTERS: f32 = 6.5;
 /// Returns the pale rubber of buttons and pucks.
 fn button_rubber() -> Material {
   Material::silicone(Vec3::new(0.62, 0.62, 0.60))
+}
+
+/// Returns the pale rubber of keys and buttons.
+fn rubber() -> Material {
+  Material::silicone(Vec3::splat(0.62))
+}
+
+/// Returns a key's rubber, lit in amber while it is chosen.
+///
+/// It is lit evenly and low, so that no hot middle or bloom covers the ink on it.
+fn key(chosen: bool) -> Material {
+  let amber = Vec3::new(1.0, 0.66, 0.14);
+  rubber().lit(amber, if chosen { 0.35 } else { 0.0 }, 0.0)
+}
+
+/// Returns the ink that lettering on a key is printed in.
+fn key_ink() -> Material {
+  Material::ink(Vec3::splat(0.06))
+}
+
+/// Returns the material of a screen's face.
+fn glass() -> Material {
+  // a VFD, its cells a point and a half apart
+  Material::display_glass(Vec3::new(0.012, 0.016, 0.018), 1.5)
 }
 
 /// Returns the cells of a grid of `columns` by `rows`.

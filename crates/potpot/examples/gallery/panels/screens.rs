@@ -13,8 +13,8 @@ use potpot_controls::flat::{Dashes, Flat};
 use potpot_controls::response::{self, Band, Kind};
 use potpot_panel::Plot;
 
-use super::shared::{self, GRID};
-use super::{BLACK, Catalog, dim, on_panel_point};
+use super::shared::GRID;
+use super::{BLACK, Catalog, dim, glass, on_panel_point};
 
 /// The sample rate the curve is drawn for, in hertz.
 const RATE: f32 = 48000.0;
@@ -224,7 +224,7 @@ pub(super) fn screens(look: Look) -> Scene {
     let on_panel = Mat4::from_translation(middle.extend(0.0));
     let build = &mut catalog.build;
     let face = build.objects.len();
-    build.put(screen.face(), on_panel, shared::glass());
+    build.put(screen.face(), on_panel, glass());
     build.put(screen.bezel(), on_panel, Material::glossy(BLACK));
     let mut flat = Flat::default();
     picture(&mut flat, Plot::of(&screen, on_panel_point(middle), 10.0));

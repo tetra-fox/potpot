@@ -33,7 +33,7 @@ use potpot_window::controls::interaction::{Dial, Drag, Target};
 use potpot_window::controls::layout;
 use potpot_window::{Feed, Param};
 
-use crate::shared::{GRID, INK, LABELS, Noise};
+use crate::shared::{GRID, LABELS, Noise};
 
 const SIZE: [f32; 2] = [760.0, 470.0];
 
@@ -99,6 +99,8 @@ const KNOB_Y: f32 = 346.0;
 /// How far from its middle the dot on the bend reaches.
 const DOT_REACH: f32 = 6.0;
 const TRACE: Color = [0.5, 1.0, 0.6, 1.0];
+/// The amber of the reduction's trace and of the dot on the bend.
+const AMBER: Color = [1.0, 0.66, 0.14, 1.0];
 // the level in on the wide screen: its filled region and the line along its top
 const LOUD: Color = [0.04, 0.17, 0.2, 1.0];
 const LOUD_EDGE: Color = [0.2, 0.62, 0.7, 1.0];
@@ -259,7 +261,7 @@ fn curve(shape: Shape, held: bool) -> Flat {
   // straight to the bend and straight on from it
   let levels = [LEVELS.plain(0.0), shape.threshold, LEVELS.plain(1.0)];
   flat.curve(&levels.map(|level| shape.on_curve(level)), 2.2, TRACE);
-  shared::dot(&mut flat, shape.bend(), DOT_REACH, INK, held);
+  shared::dot(&mut flat, shape.bend(), DOT_REACH, AMBER, held);
   flat
 }
 
@@ -308,7 +310,7 @@ fn past_reduction((reductions, threshold): &(Vec<f32>, f32)) -> Flat {
   let edge: Vec<[f32; 2]> = (reductions.iter().enumerate())
     .map(|(block, reduction)| plot.at([block as f32 / last, LEVELS.turn(-reduction)]))
     .collect();
-  flat.curve(&edge, 1.8, INK);
+  flat.curve(&edge, 1.8, AMBER);
   flat.line(
     plot.at([0.0, *threshold]),
     plot.at([1.0, *threshold]),
@@ -348,7 +350,7 @@ fn panel(values: &Arc<[AtomicU32]>, dials: [Dial; 5], feed: Feed) -> (Panel<Para
   // what the wide screen's two lines are, each named under it in paint of its own color
   let paint = |[red, green, blue, _]: Color| Material::ink(Vec3::new(red, green, blue));
   // each at an end of the screen, clear of the knobs under its middle
-  let named = [("LEVEL IN", -130.0, LOUD_EDGE), ("REDUCTION", 130.0, INK)];
+  let named = [("LEVEL IN", -130.0, LOUD_EDGE), ("REDUCTION", 130.0, AMBER)];
   for (name, aside, color) in named {
     let at = [PAST_SCREEN.x + aside, CAPTION_Y];
     panel.letters(name, at, 6.5, paint(color));

@@ -23,7 +23,7 @@
 
 mod panels;
 
-use potpot::{Look, Renderer, Scene};
+use potpot::{Look, Place, Renderer, Scene};
 use potpot_window::controls::flat::Flat;
 use potpot_window::controls::interaction::Target;
 use potpot_window::{Gpu, Opening, Settings, Skin, View, wgpu};
@@ -62,7 +62,14 @@ impl Skin for Gallery {
   }
 
   fn draw(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, place: [u32; 4]) {
-    shared::render(&self.renderer, encoder, target, place);
+    let [x, y, width, height] = place.map(|side| side as f32);
+    let on = Place {
+      x,
+      y,
+      width,
+      height,
+    };
+    self.renderer.render(encoder, target, on, place);
   }
 
   fn changed(&self) -> Option<&[[u32; 4]]> {

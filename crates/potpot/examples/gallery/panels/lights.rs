@@ -6,8 +6,7 @@ use potpot::glam::{Mat4, Vec2, Vec3};
 use potpot::parts::{self, Button, Knob};
 use potpot::{Lamp, Light, Look, Material, Object, Scene};
 
-use super::shared::rubber;
-use super::{BLACK, Build, Catalog, SEAT, at, dim};
+use super::{BLACK, Build, Catalog, SEAT, at, dim, rubber};
 
 /// The colors the lights are lit in.
 const COLORS: [Vec3; 5] = [
