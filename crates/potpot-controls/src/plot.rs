@@ -90,6 +90,23 @@ impl Chart {
       .collect()
   }
 
+  /// Returns the points of a function of the plain value across.
+  ///
+  /// There are `count` points evenly spread from the left edge to the right. Each is as high
+  /// as [`up`](Self::up) puts what `value` gives for the plain value of
+  /// [`across`](Self::across) under it. A single point is at the left edge.
+  pub fn sampled(&self, count: usize, mut value: impl FnMut(f32) -> f32) -> Vec<Point> {
+    let last = count.saturating_sub(1).max(1) as f32;
+    (0..count)
+      .map(|place| {
+        let along = place as f32 / last;
+        self
+          .plot
+          .at([along, self.up.turn(value(self.across.plain(along)))])
+      })
+      .collect()
+  }
+
   /// Adds lines through the chart at plain values.
   ///
   /// A line at each of `across` runs from the foot to the top, and one at each of `up` from the
@@ -165,6 +182,25 @@ mod tests {
     assert_eq!(points, [[10.0, 120.0], [160.0, 70.0], [310.0, 20.0]]);
     assert_eq!(chart.spread(&[10.0]), [[10.0, 20.0]]);
     assert!(chart.spread(&[]).is_empty());
+  }
+
+  #[test]
+  fn sampled_points_ask_at_the_ends_and_the_geometric_middle() {
+    let chart = Chart {
+      plot: PLOT,
+      across: Axis::log([20.0, 20000.0]),
+      up: Axis::linear([0.0, 1.0]),
+    };
+    let mut asked = Vec::new();
+    let points = chart.sampled(3, |hertz| {
+      asked.push(hertz);
+      0.5
+    });
+    assert_eq!([asked[0], asked[2]], [20.0, 20000.0]);
+    let middle = (20.0_f32 * 20000.0).sqrt();
+    assert!((asked[1] - middle).abs() < 0.01, "{}", asked[1]);
+    assert_eq!(points, [[10.0, 70.0], [160.0, 70.0], [310.0, 70.0]]);
+    assert_eq!(chart.sampled(1, |_| 1.0), [[10.0, 20.0]]);
   }
 
   #[test]
