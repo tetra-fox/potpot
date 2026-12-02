@@ -49,7 +49,7 @@ impl<P> Panel<P> {
   /// Adds the caller's own drawing.
   ///
   /// It is done again for each frame. `draw` adds to the [`Drawn`] what the [`Frame`] has it
-  /// show. Its objects, lamps and spots come after those of the parts added before it.
+  /// show. Its objects and spots come after those of the parts added before it.
   pub fn draw(&mut self, draw: impl FnMut(&Frame<'_>, &mut Drawn) + Send + 'static) {
     self.elements.push(Box::new(draw));
   }

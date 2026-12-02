@@ -11,7 +11,7 @@ use crate::{BLACK, ControlId, SEAT};
 
 /// Objects on their way into a panel's scene.
 ///
-/// The lamps, the spots and the flat shapes over the scene's picture go with them.
+/// The spots a press is on go with them.
 #[derive(Debug, Default)]
 pub struct Drawn {
   pub(crate) objects: Vec<Object>,
