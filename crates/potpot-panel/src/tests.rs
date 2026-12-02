@@ -7,22 +7,37 @@ use potpot_window::controls::flat::Flat;
 use potpot_window::controls::interaction::{Dial, Interaction, Target};
 
 use crate::frame::Frame;
-use crate::{ControlId, Face, Panel};
+use crate::{ControlId, Face, Panel, Parameter};
 
 const KNOBS: [[f32; 2]; 2] = [[70.0, 55.0], [170.0, 55.0]];
 
-/// Returns two knobs with readouts, and what turns them.
-fn two_knobs() -> (Face, Interaction, [ControlId; 2]) {
+/// Returns a panel of two knobs with readouts, their parameters and their controls.
+fn panel_of_two_knobs() -> (Panel<Param>, [Parameter; 2], [ControlId; 2]) {
   let mut panel = Panel::new("two knobs", [240.0, 150.0]);
   let knob = Knob::chicken_head(22.0, 18.0);
-  let controls = KNOBS.map(|at| {
+  let parameters = KNOBS.map(|_| {
     let dial = Dial::linear([-24.0, 24.0], 0.0, None, 1, " DB");
-    let parameter = panel.param(Param::free(dial));
+    panel.param(Param::free(dial))
+  });
+  let controls = std::array::from_fn(|knob_at| {
+    let (parameter, at) = (parameters[knob_at], KNOBS[knob_at]);
     panel.knob(parameter, at, knob).label("KNOB").readout().id()
   });
+  (panel, parameters, controls)
+}
+
+/// Returns a panel's face and what turns its controls.
+fn wired(panel: Panel<Param>) -> (Face, Interaction) {
   let (settings, params, wiring, face) = panel.into_parts();
   let dials = params.into_iter().map(|param| param.dial).collect();
   let interaction = Interaction::new(dials, wiring, settings.size, settings.scales);
+  (face, interaction)
+}
+
+/// Returns two knobs with readouts, and what turns them.
+fn two_knobs() -> (Face, Interaction, [ControlId; 2]) {
+  let (panel, _, controls) = panel_of_two_knobs();
+  let (face, interaction) = wired(panel);
   (face, interaction, controls)
 }
 
@@ -33,6 +48,8 @@ fn lay_out(face: &mut Face, interaction: &Interaction, values: &[f32]) {
     values,
     readings: &readings,
     edit: None,
+    feed: &[],
+    held: None,
   };
   face.frame(&frame, &mut Flat::default());
 }
@@ -83,4 +100,34 @@ fn a_knob_on_another_panels_parameter_panics() {
   let parameter = other.param(dial());
   let mut panel = Panel::<Param>::new("panel", [100.0, 100.0]);
   panel.knob(parameter, [50.0, 50.0], Knob::chicken_head(22.0, 18.0));
+}
+
+#[test]
+fn a_second_control_on_a_parameter_wheels_another() {
+  let (mut panel, [first, second], knobs) = panel_of_two_knobs();
+  let bend = panel.control(first).wheel(second).id();
+  let (_, _, controls, _) = panel.into_parts();
+  assert_eq!(controls[bend.place()].parameter, first.place());
+  assert_eq!(controls[bend.place()].wheel, Some(second.place()));
+  assert_eq!(controls[knobs[0].place()].wheel, None);
+}
+
+#[test]
+fn a_spot_is_found_before_the_object_under_it() {
+  let (mut panel, [first, _], [knob, other]) = panel_of_two_knobs();
+  let bend = panel.control(first).id();
+  let [left, right] = KNOBS.map(Vec2::from);
+  panel.draw(move |_, drawn| {
+    drawn.spot(left, 6.0, Target::Control(bend.place()));
+    // two spots that overlap between the knobs
+    let between = (left + right) / 2.0;
+    drawn.spot(between - Vec2::X * 4.0, 6.0, Target::Control(knob.place()));
+    drawn.spot(between + Vec2::X * 4.0, 6.0, Target::Readout(knob.place()));
+  });
+  let (mut face, interaction) = wired(panel);
+  lay_out(&mut face, &interaction, &[0.5, 0.5]);
+  assert_eq!(picked(&face, left), Some(Target::Control(bend.place())));
+  let between = (left + right) / 2.0;
+  assert_eq!(picked(&face, between), Some(Target::Readout(knob.place())));
+  assert_eq!(picked(&face, right), Some(Target::Control(other.place())));
 }

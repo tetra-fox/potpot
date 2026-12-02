@@ -2,15 +2,21 @@
 //!
 //! Each kind has a block of [`Panel`](crate::Panel) methods.
 
+mod control;
 mod knob;
+mod meter;
 mod readout;
+mod screen;
 
 use std::sync::Arc;
 
 use potpot::glam::{Mat4, Vec2};
 use potpot::{Material, Mesh};
 
-use crate::Panel;
+pub use crate::elements::control::Wired;
+pub(crate) use crate::elements::screen::Mounted;
+use crate::frame::Frame;
+use crate::{Drawn, Panel};
 
 impl<P> Panel<P> {
   /// Adds a mesh that goes in one place only, which never moves.
@@ -30,5 +36,21 @@ impl<P> Panel<P> {
   /// Adds lettering `tall` points high, centered on a point.
   pub fn letters(&mut self, text: &str, at: impl Into<Vec2>, tall: f32, material: Material) {
     self.fixed.letters(text, at.into(), tall, material);
+  }
+
+  /// Adds a screw in a dark seat at each corner of the panel.
+  ///
+  /// The screws are `inset` points from the panel's edges, and `radius` points in radius.
+  pub fn screws(&mut self, inset: f32, radius: f32) {
+    let size = Vec2::from(self.settings.size);
+    self.fixed.screws(size, inset, radius);
+  }
+
+  /// Adds drawing of the caller's own, done again for each frame.
+  ///
+  /// `draw` adds to the [`Drawn`] what the [`Frame`] has it show. Its objects, lamps and spots
+  /// come after those of the parts added before it.
+  pub fn draw(&mut self, draw: impl FnMut(&Frame<'_>, &mut Drawn) + Send + 'static) {
+    self.elements.push(Box::new(draw));
   }
 }

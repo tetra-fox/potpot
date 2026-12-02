@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::mem;
+use std::sync::Arc;
 
 use potpot::glam::Vec2;
 use potpot::{Place, Renderer, Scene};
@@ -10,36 +11,60 @@ use potpot_window::controls::flat::Flat;
 use potpot_window::controls::interaction::Target;
 use potpot_window::{Gpu, Skin, View, wgpu};
 
-use crate::drawn::Drawn;
+use crate::drawn::{Drawn, Spot};
 use crate::frame::Frame;
 
 /// A part of a panel that is drawn again for each frame.
 pub(crate) type Element = Box<dyn FnMut(&Frame<'_>, &mut Drawn) + Send>;
 
+/// A layer of a screen's picture, as a frame has it.
+pub(crate) type Layer = Box<dyn FnMut(&Frame<'_>) -> Arc<Flat> + Send>;
+
+/// A screen's face and the layers of its picture.
+pub(crate) struct Screen {
+  /// The place of the screen's face among the scene's objects.
+  pub(crate) face: usize,
+  /// The layers of its picture, the first at the bottom.
+  pub(crate) layers: Vec<Layer>,
+}
+
 /// A panel's scene and the parts that move in it.
 ///
-/// The objects that never move come first in the scene and are kept from frame to frame. Each
-/// frame drops the objects after them, and the moving parts add theirs again as the frame has
-/// them.
+/// The objects and lamps that never move come first in the scene and are kept from frame to
+/// frame. Each frame drops the ones after them, and the moving parts add theirs again as the
+/// frame has them.
 pub struct Face {
   pub(crate) scene: Scene,
   /// What a press on each of the scene's objects is on.
   pub(crate) targets: Vec<Option<Target>>,
   /// The count of objects that never move.
   pub(crate) fixed: usize,
+  /// The count of lamps that never move.
+  fixed_lamps: usize,
+  /// The spots of the frame last laid out.
+  spots: Vec<Spot>,
   elements: Vec<Element>,
+  screens: Vec<Screen>,
 }
 
 impl Face {
-  /// Creates the face of a scene of the fixed objects alone.
+  /// Creates the face of a scene of the fixed objects and lamps alone.
   ///
   /// `targets` has an entry for each of those objects.
-  pub(crate) fn new(scene: Scene, targets: Vec<Option<Target>>, elements: Vec<Element>) -> Self {
+  pub(crate) fn new(
+    scene: Scene,
+    targets: Vec<Option<Target>>,
+    elements: Vec<Element>,
+    screens: Vec<Screen>,
+  ) -> Self {
     Self {
       fixed: scene.objects.len(),
+      fixed_lamps: scene.lamps.len(),
       scene,
       targets,
+      spots: Vec::new(),
       elements,
+      screens,
     }
   }
 
@@ -49,28 +74,43 @@ impl Face {
   pub(crate) fn frame(&mut self, frame: &Frame<'_>, over: &mut Flat) {
     self.scene.objects.truncate(self.fixed);
     self.targets.truncate(self.fixed);
+    self.scene.lamps.truncate(self.fixed_lamps);
+    self.spots.clear();
     let mut drawn = Drawn {
       objects: mem::take(&mut self.scene.objects),
       targets: mem::take(&mut self.targets),
+      lamps: mem::take(&mut self.scene.lamps),
+      spots: mem::take(&mut self.spots),
       flat: mem::take(over),
     };
     for element in &mut self.elements {
       element(frame, &mut drawn);
     }
+    for screen in &mut self.screens {
+      let picture = screen.layers.iter_mut().map(|layer| layer(frame)).collect();
+      drawn.objects[screen.face].picture = picture;
+    }
     self.scene.objects = drawn.objects;
     self.targets = drawn.targets;
+    self.scene.lamps = drawn.lamps;
+    self.spots = drawn.spots;
     *over = drawn.flat;
   }
 
   /// Returns the [`Target`] at a point as last laid out.
   ///
-  /// `pick` returns the object seen at a point, by its place in the scene.
+  /// The last spot that reaches the point has it. With none, `pick` returns the object seen at
+  /// the point, by its place in the scene.
   pub(crate) fn target_at(
     &self,
     at: Vec2,
     pick: impl FnOnce(Vec2) -> Option<usize>,
   ) -> Option<Target> {
-    self.targets[pick(at)?]
+    let spot = (self.spots.iter()).rfind(|spot| spot.at.distance(at) <= spot.reach);
+    match spot {
+      Some(spot) => Some(spot.target),
+      None => self.targets[pick(at)?],
+    }
   }
 }
 
@@ -80,6 +120,7 @@ impl fmt::Debug for Face {
       .field("objects", &self.scene.objects.len())
       .field("fixed", &self.fixed)
       .field("elements", &self.elements.len())
+      .field("screens", &self.screens.len())
       .finish_non_exhaustive()
   }
 }
@@ -115,6 +156,8 @@ impl Skin for Lit {
       values: view.values,
       readings: view.controls,
       edit: view.edit,
+      feed: view.feed,
+      held: view.held,
     };
     self.face.frame(&frame, over);
     (self.renderer).prepare(gpu.device, gpu.queue, &self.face.scene, view.pixels);

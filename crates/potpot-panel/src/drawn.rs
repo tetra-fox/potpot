@@ -3,25 +3,54 @@
 use std::sync::Arc;
 
 use potpot::glam::{Mat4, Vec2, Vec3};
-use potpot::{Material, Mesh, Object, parts};
+use potpot::{Lamp, Material, Mesh, Object, parts};
 use potpot_window::controls::flat::Flat;
 use potpot_window::controls::interaction::Target;
 
-use crate::{BLACK, ControlId};
+use crate::{BLACK, ControlId, SEAT};
 
 /// Objects on their way into a panel's scene.
 ///
-/// The flat shapes over the scene's picture go with them.
+/// The lamps, the spots and the flat shapes over the scene's picture go with them.
 #[derive(Debug, Default)]
-pub(crate) struct Drawn {
+pub struct Drawn {
   pub(crate) objects: Vec<Object>,
   /// What a press on each of the objects is on.
   pub(crate) targets: Vec<Option<Target>>,
+  pub(crate) lamps: Vec<Lamp>,
+  /// The round places a press is on, whatever object is seen there.
+  pub(crate) spots: Vec<Spot>,
   /// The flat shapes the window draws over the scene's picture.
   pub(crate) flat: Flat,
 }
 
+/// A round place on the panel that a press is on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Spot {
+  /// The spot's middle on the panel.
+  pub(crate) at: Vec2,
+  /// How far the spot reaches from its middle, in points.
+  pub(crate) reach: f32,
+  /// What a press on the spot is on.
+  pub(crate) target: Target,
+}
+
 impl Drawn {
+  /// Adds objects a part made itself, which no press is on.
+  pub fn extend(&mut self, objects: impl IntoIterator<Item = Object>) {
+    self.objects.extend(objects);
+    self.targets.resize(self.objects.len(), None);
+  }
+
+  /// Adds a round place that a press is on, `reach` points out from `at`.
+  ///
+  /// A press on a spot is on `target` whatever object is seen there. Of two spots under the
+  /// pointer, the one added last has the press.
+  pub fn spot(&mut self, at: impl Into<Vec2>, reach: f32, target: Target) {
+    let at = at.into();
+    self.spots.push(Spot { at, reach, target });
+  }
+
   /// Adds a mesh that is placed as often as wanted.
   pub(crate) fn place(
     &mut self,
@@ -70,5 +99,21 @@ impl Drawn {
     );
     let pane = Material::pane(Vec3::splat(0.01));
     self.place(&Arc::new(glass), on_panel, pane, target);
+  }
+
+  /// Adds a screw in a dark seat at each corner of a panel.
+  ///
+  /// The panel is `size` across and down, and the screws are `inset` from its edges. Each is
+  /// turned its own way.
+  pub(crate) fn screws(&mut self, size: Vec2, inset: f32, radius: f32) {
+    let seat = Arc::new(parts::screw_seat(radius, 1.5));
+    let screw = Arc::new(parts::screw(radius));
+    for corner in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)].map(Vec2::from) {
+      let at = Vec2::splat(inset) + corner * (size - Vec2::splat(inset * 2.0));
+      let on_panel = Mat4::from_translation(at.extend(0.0));
+      self.place(&seat, on_panel, Material::matte(SEAT), None);
+      let turned = on_panel * Mat4::from_rotation_z(at.x * 0.3 + at.y);
+      self.place(&screw, turned, Material::chrome(Vec3::splat(0.8)), None);
+    }
   }
 }

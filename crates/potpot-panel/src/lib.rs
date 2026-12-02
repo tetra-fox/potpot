@@ -6,6 +6,10 @@
 //! the panel in a window. [`Panel::into_parts`] hands over what [`window::open`] takes instead,
 //! with the panel's [`Face`] for a [`Lit`] to draw.
 //!
+//! [`Panel::screen`] adds a screen, whose picture [`Panel::layer`] draws in layers.
+//! [`Panel::control`] adds a control with nothing drawn for it, and [`Panel::draw`] adds the
+//! caller's own drawing to each [`Frame`].
+//!
 //! # Examples
 //!
 //! ```no_run
@@ -29,6 +33,7 @@ mod drawn;
 mod elements;
 mod face;
 mod frame;
+mod plot;
 #[cfg(test)]
 mod tests;
 
@@ -36,7 +41,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use potpot::glam::{Vec2, Vec3};
-use potpot::parts::{self, Knob};
+use potpot::parts::{self, Knob, Meter};
 use potpot::{Light, Look, Material, Mesh, Scene};
 use potpot_window::controls::Point;
 use potpot_window::controls::flat::Color;
@@ -44,9 +49,13 @@ use potpot_window::controls::interaction::Control;
 use potpot_window::wgpu::rwh::HasWindowHandle;
 use potpot_window::{Opened, Opening, Param, Settings, baseview};
 
-use crate::drawn::Drawn;
+pub use crate::drawn::Drawn;
+use crate::elements::Mounted;
+pub use crate::elements::Wired;
 use crate::face::Element;
 pub use crate::face::{Face, Lit};
+pub use crate::frame::Frame;
+pub use crate::plot::Plot;
 // what a panel is made of, so that a caller builds on the same versions
 pub use potpot;
 pub use potpot_window as window;
@@ -55,6 +64,8 @@ pub use potpot_window as window;
 ///
 /// It is sRGB, and gives back about two hundredths of the light, as black plastic does.
 const BLACK: Vec3 = Vec3::new(0.17, 0.17, 0.18);
+/// The color of the dark gap around what is set into a panel.
+const SEAT: Vec3 = Vec3::splat(0.012);
 /// The thickness of the panel's plate in points.
 const PLATE: f32 = 6.0;
 
@@ -85,6 +96,13 @@ impl ControlId {
   }
 }
 
+/// A panel's screen, known by its place.
+///
+/// The place is among the panel's screens. It is of the panel whose [`Panel::screen`] returned
+/// it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ScreenId(usize);
+
 /// The look a panel's parts take unless one is given.
 #[derive(Clone, Copy, Debug)]
 pub struct Style {
@@ -108,6 +126,10 @@ pub struct Style {
   pub readout_ink: Color,
   /// The color of the block under selected letters in a readout.
   pub selected: Color,
+  /// The material of a screen's face.
+  pub glass: Material,
+  /// The material of the bezel around a screen.
+  pub bezel: Material,
 }
 
 impl Default for Style {
@@ -116,6 +138,8 @@ impl Default for Style {
   /// - Labels are 7 points tall in pale gray ink, 54 points under a part's middle.
   /// - Readouts are 64 by 20 points of glass, 80 points under a part's middle, with room for 8
   ///   letters 7 points tall.
+  /// - Screens are the glass of a vacuum fluorescent display with cells a point and a half
+  ///   apart, in a black glossy bezel.
   fn default() -> Self {
     Self {
       ink: Material::ink(Vec3::splat(0.88)),
@@ -131,6 +155,8 @@ impl Default for Style {
       readout_room: 8,
       readout_ink: [1.0, 0.66, 0.14, 1.0],
       selected: [0.45, 0.28, 0.05, 1.0],
+      glass: Material::display_glass(Vec3::new(0.012, 0.016, 0.018), 1.5),
+      bezel: Material::glossy(BLACK),
     }
   }
 }
@@ -165,6 +191,11 @@ pub struct Panel<P> {
   ///
   /// Knobs alike share them.
   knobs: Vec<(Knob, [Arc<Mesh>; 2])>,
+  /// The meshes of each meter's light and seat made so far.
+  ///
+  /// Meters alike share them.
+  meters: Vec<(Meter, [Arc<Mesh>; 2])>,
+  screens: Vec<Mounted>,
 }
 
 impl<P> Panel<P> {
@@ -189,6 +220,8 @@ impl<P> Panel<P> {
       fixed: Drawn::default(),
       elements: Vec::new(),
       knobs: Vec::new(),
+      meters: Vec::new(),
+      screens: Vec::new(),
     }
   }
 
@@ -208,8 +241,16 @@ impl<P> Panel<P> {
     if let Some(material) = self.plate {
       fixed.put(parts::plate(size.x, size.y, PLATE), Vec2::ZERO, material);
     }
+    // the plate comes before the objects the screens' faces were counted among
+    let ahead = fixed.objects.len();
     fixed.objects.extend(self.fixed.objects);
     fixed.targets.extend(self.fixed.targets);
+    let screens = (self.screens.into_iter())
+      .map(|mounted| face::Screen {
+        face: ahead + mounted.face,
+        layers: mounted.layers,
+      })
+      .collect();
     let scene = Scene {
       size,
       heights: self.heights,
@@ -217,9 +258,9 @@ impl<P> Panel<P> {
       light: self.light,
       look: self.look,
       objects: fixed.objects,
-      lamps: Vec::new(),
+      lamps: self.fixed.lamps,
     };
-    let face = Face::new(scene, fixed.targets, self.elements);
+    let face = Face::new(scene, fixed.targets, self.elements, screens);
     (self.settings, self.params, self.controls, face)
   }
 
