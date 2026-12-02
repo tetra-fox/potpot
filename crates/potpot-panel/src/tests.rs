@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use potpot::glam::Vec2;
-use potpot::parts::Knob;
+use potpot::parts::{Knob, Meter, Screen};
 use potpot_window::Param;
 use potpot_window::controls::flat::Flat;
 use potpot_window::controls::interaction::{Dial, Interaction, Target};
@@ -132,4 +132,32 @@ fn a_spot_is_found_before_the_object_under_it() {
   let between = (left + right) / 2.0;
   assert_eq!(picked(&face, between), Some(Target::Readout(knob.place())));
   assert_eq!(picked(&face, right), Some(Target::Control(other.place())));
+}
+
+#[test]
+fn a_frame_replaces_the_lamps_and_spots_and_keeps_an_unchanged_layer() {
+  let (mut panel, [first, _], _) = panel_of_two_knobs();
+  panel.meter([230.0, 140.0], Meter::ladder(4, 4.0, 20.0), |_| 1.0);
+  let screen = panel.screen(Screen::new(20.0, 10.0), [120.0, 130.0]);
+  panel.layer(screen, move |frame| frame.value(first), |_| Flat::default());
+  let bend = panel.control(first).id();
+  let target = Target::Control(bend.place());
+  let spot_at = move |value: f32| Vec2::new(20.0 + 200.0 * value, 10.0);
+  panel.draw(move |frame, drawn| drawn.spot(spot_at(frame.value(first)), 6.0, target));
+  let (mut face, interaction) = wired(panel);
+  let layer = |face: &Face| {
+    let mut pictures = face.scene.objects.iter().map(|object| &object.picture);
+    let picture = pictures.find(|picture| !picture.is_empty());
+    Arc::clone(&picture.expect("the screen has a picture")[0])
+  };
+
+  lay_out(&mut face, &interaction, &[0.0, 0.0]);
+  let (lamps, first_layer) = (face.scene.lamps.len(), layer(&face));
+  lay_out(&mut face, &interaction, &[0.0, 0.5]);
+  assert!(Arc::ptr_eq(&layer(&face), &first_layer));
+  lay_out(&mut face, &interaction, &[1.0, 0.5]);
+  assert!(!Arc::ptr_eq(&layer(&face), &first_layer));
+  assert_eq!(face.scene.lamps.len(), lamps);
+  assert_eq!(picked(&face, spot_at(1.0)), Some(target));
+  assert_ne!(picked(&face, spot_at(0.0)), Some(target));
 }
