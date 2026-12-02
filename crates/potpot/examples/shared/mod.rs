@@ -1,4 +1,4 @@
-//! Colors, lettering and parameter values that the examples share.
+//! Colors, lettering and values that the examples share.
 //!
 //! An example includes this with `mod shared;` and keeps what is its own: its parameters, its
 //! controls and where everything stands.
