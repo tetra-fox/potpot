@@ -64,6 +64,11 @@ pub use crate::plot::Plot;
 pub use potpot;
 pub use potpot_window as window;
 
+// builds the example in the workspace's README as a doc test
+#[cfg(doctest)]
+#[doc = include_str!("../../../README.md")]
+struct Readme;
+
 /// The black of knob lines and the frames of readouts.
 ///
 /// It is sRGB, and gives back about two hundredths of the light, as black plastic does.

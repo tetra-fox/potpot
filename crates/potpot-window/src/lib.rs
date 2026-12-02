@@ -77,8 +77,3 @@ pub use skin::{Gpu, Skin, View};
 // what the types above are made of, so that a skin is built on the same versions
 pub use potpot_controls as controls;
 pub use {baseview, wgpu};
-
-// builds the example in the workspace's README as a doc test
-#[cfg(doctest)]
-#[doc = include_str!("../../../README.md")]
-struct Readme;
