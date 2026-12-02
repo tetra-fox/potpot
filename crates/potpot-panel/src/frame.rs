@@ -20,7 +20,9 @@ pub struct Frame<'a> {
   pub(crate) feed: &'a [f32],
   /// The place of the control the left button holds down.
   pub(crate) held: Option<usize>,
-  /// The arrow the left button holds down, a [`Target::Decrement`] or a [`Target::Increment`].
+  /// The arrow the left button holds down.
+  ///
+  /// It is a [`Target::Decrement`] or a [`Target::Increment`].
   pub(crate) arrow: Option<Target>,
   /// The place of the page shown among the panel's pages.
   pub(crate) page: usize,

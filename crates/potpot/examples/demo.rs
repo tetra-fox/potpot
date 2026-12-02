@@ -47,7 +47,7 @@ const WAVE: usize = 2;
 const SAMPLES: usize = 64;
 /// The time between two blocks of the sound the meters show.
 const BLOCK: Duration = Duration::from_millis(10);
-/// The count of blocks of the sound that a picture is drawn after.
+/// The count of sound blocks before a picture is drawn.
 const PICTURED_AFTER: u32 = 60;
 /// The light that bounces with its knob at the last stop.
 const MOST_BOUNCE: f32 = 6.0;
@@ -101,7 +101,9 @@ const XY_SIZE: Vec2 = Vec2::new(150.0, 88.0);
 ///
 /// It is the same on both pages.
 const PAGE_KEY: Vec2 = Vec2::new(826.0, 36.0);
-/// The width of the dark gap around the flash pad and the keys that show a page.
+/// The width of the dark gap around the page keys.
+///
+/// The flash pad has the same gap.
 const KEY_GAP: f32 = 2.5;
 /// The width of the dark gap around the stepper's keys.
 const STEPPER_GAP: f32 = 2.0;
@@ -150,9 +152,13 @@ struct Params {
   level: Parameter,
   on: Parameter,
   flash: Parameter,
-  /// Where the light is across the panel, which the xy pad turns.
+  /// Where the light is across the panel.
+  ///
+  /// The xy pad turns it.
   light_across: Parameter,
-  /// Where the light is up the panel, which the xy pad turns.
+  /// Where the light is up the panel.
+  ///
+  /// The xy pad turns it.
   light_up: Parameter,
   oversampling: Parameter,
   voices: Parameter,
@@ -282,7 +288,9 @@ fn place_all(panel: &mut Panel<Param>, objects: impl IntoIterator<Item = Object>
   }
 }
 
-/// Starts a page with its title and screws, and the light the xy pad moves.
+/// Starts a page with its title and screws.
+///
+/// It also adds the light the xy pad moves.
 fn start_page(panel: &mut Panel<Param>, page: usize, title: &str, params: Params) {
   panel.page(page);
   let size = Vec2::from(SIZE);

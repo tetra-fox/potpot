@@ -48,7 +48,7 @@ fn two_knobs() -> (Face, Interaction, [ControlId; 2]) {
   (face, interaction, controls)
 }
 
-/// Lays out the first page of a face with each parameter at `values`.
+/// Lays out a face's first page with parameters at `values`.
 fn lay_out(face: &mut Face, interaction: &Interaction, values: &[f32]) {
   lay_out_page(face, interaction, values, 0);
 }

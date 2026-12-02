@@ -129,7 +129,9 @@ impl Drawn {
   }
 }
 
-/// Returns lettering `tall` points high, centered on the origin.
+/// Returns lettering `tall` points high.
+///
+/// It is centered on the origin.
 pub(crate) fn lettering(text: &str, tall: f32) -> Mesh {
   // strokes wide enough to show when the lettering is small
   parts::legend(text, tall, (tall * 0.17).max(1.0))

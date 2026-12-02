@@ -1,4 +1,4 @@
-//! Switches and buttons, which are pressed, and the keys that show another page.
+//! Switches, buttons and the keys that show a page.
 
 use std::sync::Arc;
 
@@ -18,7 +18,7 @@ pub struct Glow {
   pub color: Vec3,
   /// How brightly the part is lit, from zero to one.
   pub level: f32,
-  /// How brightly it lights the panel around it, from zero to one.
+  /// How brightly it lights the panel, from zero to one.
   ///
   /// At zero it lights nothing around it.
   pub thrown: f32,
@@ -106,7 +106,7 @@ impl<P> Panel<P> {
     }));
   }
 
-  /// Adds the moving part of a switch or a button, and its control.
+  /// Adds a switch's or a button's moving part and control.
   ///
   /// `button` is what goes in. `sunk` returns its transform at a depth from zero for out to
   /// one for all the way in.

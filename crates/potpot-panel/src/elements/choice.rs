@@ -1,4 +1,6 @@
-//! Selectors and steppers, which choose among a parameter's steps.
+//! Selectors and steppers.
+//!
+//! Both choose among a parameter's steps.
 
 use std::sync::Arc;
 

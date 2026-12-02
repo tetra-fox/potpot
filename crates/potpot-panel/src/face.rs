@@ -70,7 +70,9 @@ impl Page {
     }
   }
 
-  /// Lays out the scene as `frame` has it, under `light` unless a part changes it.
+  /// Lays out the scene as `frame` has it.
+  ///
+  /// The scene is under `light` unless a part changes it.
   ///
   /// The flat shapes of the moving parts go in `over`.
   fn frame(&mut self, frame: &Frame<'_>, light: Light, over: &mut Flat) {
@@ -117,7 +119,9 @@ impl Page {
 /// A panel's pages and the parts that move on them.
 pub struct Face {
   pages: Vec<Page>,
-  /// The light over the panel, which a part may change for a frame.
+  /// The light over the panel.
+  ///
+  /// A part may change it for a frame.
   light: Light,
   /// The place of the page last laid out.
   shown: usize,

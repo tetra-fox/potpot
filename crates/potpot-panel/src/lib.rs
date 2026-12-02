@@ -142,7 +142,7 @@ pub struct Style {
   pub key_ink: Material,
   /// The height of the lettering on keys, in points.
   pub key_tall: f32,
-  /// The width of the dark gap around a button or a key, in points.
+  /// The width of the gap around a key or button, in points.
   pub gap: f32,
   /// The materials of a fader's cap and of its stripe.
   pub cap: [Material; 2],
