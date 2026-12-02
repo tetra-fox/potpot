@@ -1270,6 +1270,7 @@ dependencies = [
  "png",
  "pollster",
  "potpot-controls",
+ "potpot-panel",
  "potpot-window",
  "wgpu",
 ]

@@ -341,22 +341,32 @@ pub fn glass() -> Material {
 /// shared, so that a thread standing in for the audio thread reads them with [`value`], the way
 /// a plugin's audio thread reads its parameters.
 pub fn params(dials: Vec<Dial>) -> (Vec<Param>, Arc<[AtomicU32]>) {
-  let values: Arc<[AtomicU32]> = (dials.iter())
-    .map(|dial| AtomicU32::new(dial.default.to_bits()))
-    .collect();
+  let values = values(&dials);
   let params = (dials.into_iter().enumerate())
-    .map(|(parameter, dial)| {
-      let (read, write) = (Arc::clone(&values), Arc::clone(&values));
-      Param::new(
-        dial,
-        move || value(&read, parameter),
-        || {},
-        move |to| set(&write, parameter, to),
-        || {},
-      )
-    })
+    .map(|(parameter, dial)| param(&values, parameter, dial))
     .collect();
   (params, values)
+}
+
+/// Returns where each of `dials` stands at first, for parameters that [`param`] makes.
+pub fn values(dials: &[Dial]) -> Arc<[AtomicU32]> {
+  (dials.iter())
+    .map(|dial| AtomicU32::new(dial.default.to_bits()))
+    .collect()
+}
+
+/// Returns a parameter that stands where `values` has it at the place `parameter`.
+///
+/// No host has it: it stands where the panel last set it.
+pub fn param(values: &Arc<[AtomicU32]>, parameter: usize, dial: Dial) -> Param {
+  let (read, write) = (Arc::clone(values), Arc::clone(values));
+  Param::new(
+    dial,
+    move || value(&read, parameter),
+    || {},
+    move |to| set(&write, parameter, to),
+    || {},
+  )
 }
 
 /// Returns where a parameter stands, as a part of its turn.

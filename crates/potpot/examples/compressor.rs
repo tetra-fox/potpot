@@ -25,26 +25,17 @@ use std::time::Duration;
 
 use potpot::glam::{Mat4, Vec2, Vec3};
 use potpot::parts::{self, Knob, Meter, Screen};
-use potpot::{Light, Look, Material, Mesh, Object, Renderer, Scene};
+use potpot::{Light, Material, Object};
+use potpot_panel::{Frame, Lit, Panel, Parameter, Plot, Style};
 use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
-use potpot_window::controls::interaction::{Control, Dial, Drag, Readout, Target};
+use potpot_window::controls::interaction::{Dial, Drag, Target};
 use potpot_window::controls::layout;
-use potpot_window::{Feed, Gpu, Settings, Skin, View, wgpu};
+use potpot_window::{Feed, Param};
 
-use crate::shared::{BLACK, Drawn, INK, LABELS, Noise, Picture, Plot};
+use crate::shared::{GRID, INK, LABELS, Noise};
 
 const SIZE: [f32; 2] = [760.0, 470.0];
-
-// the parameters, each with a knob at the same place among the controls. after the knobs comes
-// the dot on the bend of the curve
-const THRESHOLD: usize = 0;
-const RATIO: usize = 1;
-const ATTACK: usize = 2;
-const RELEASE: usize = 3;
-const MAKEUP: usize = 4;
-const KNOBS: usize = 5;
-const BEND: usize = KNOBS;
 
 /// The quietest level there is, in decibels.
 ///
@@ -98,22 +89,15 @@ const METER_SLOT: f32 = 28.0;
 const METER_FOOT: f32 = CURVE.y + CURVE_GLASS.y / 2.0;
 const METER_TOP: f32 = CURVE.y - CURVE_GLASS.y / 2.0;
 
-/// Each knob's name, in the order of the parameters.
-const KNOB_NAMES: [&str; KNOBS] = ["THRESHOLD", "RATIO", "ATTACK", "RELEASE", "MAKEUP"];
 /// The room across the panel for each knob of a pair.
 const KNOB_SLOT: f32 = 110.0;
-// how far down the knobs' middles, their names and their readouts are
+/// How far down the knobs' middles are.
+///
+/// Their names and readouts are as far under them as [`Style`] has it.
 const KNOB_Y: f32 = 346.0;
-const NAME_Y: f32 = 400.0;
-const READOUT_Y: f32 = 426.0;
-/// Half a readout's width and height.
-const READOUT: Vec2 = Vec2::new(32.0, 10.0);
-const LETTERS: f32 = 7.0;
 
 /// How far from its middle the dot on the bend reaches.
 const DOT_REACH: f32 = 6.0;
-/// The color of the knobs.
-const CREAM: Vec3 = Vec3::new(0.74, 0.72, 0.66);
 const TRACE: Color = [0.5, 1.0, 0.6, 1.0];
 // the level in on the wide screen: its filled region and the line along its top
 const LOUD: Color = [0.04, 0.17, 0.2, 1.0];
@@ -139,55 +123,105 @@ fn reduction(level: f32, threshold: f32, ratio: f32) -> f32 {
   ((level - threshold) * (1.0 - 1.0 / ratio)).max(0.0)
 }
 
-/// Returns every parameter and every control.
-fn wiring() -> (Vec<Dial>, Vec<Control>) {
-  // in the order of the parameters
-  let dials = vec![
+/// The compressor's parameters.
+#[derive(Clone, Copy)]
+struct Params {
+  threshold: Parameter,
+  ratio: Parameter,
+  attack: Parameter,
+  release: Parameter,
+  makeup: Parameter,
+}
+
+impl Params {
+  /// Adds the parameters to a panel that has none yet, from the dials [`dials`] returns.
+  ///
+  /// Each stands where `values` has it at its place among the panel's parameters.
+  fn add(panel: &mut Panel<Param>, values: &Arc<[AtomicU32]>, dials: [Dial; 5]) -> Self {
+    let mut place = 0;
+    let [threshold, ratio, attack, release, makeup] = dials.map(|dial| {
+      let param = shared::param(values, place, dial);
+      place += 1;
+      panel.param(param)
+    });
+    Self {
+      threshold,
+      ratio,
+      attack,
+      release,
+      makeup,
+    }
+  }
+}
+
+/// Returns the dials of the threshold, the ratio, the attack, the release and the makeup.
+fn dials() -> [Dial; 5] {
+  [
     Dial::along(LEVELS, -24.0, None, 1, " DB"),
     Dial::along(RATIOS, 4.0, None, 1, ":1"),
     Dial::along(ATTACKS, 5.0, None, 1, " MS"),
     Dial::along(RELEASES, 120.0, None, 0, " MS"),
     Dial::along(MAKEUPS, 0.0, None, 1, " DB"),
-  ];
-  let readout = Readout::new(8);
-  let mut controls: Vec<Control> = (0..KNOBS)
-    .map(|parameter| Control::new(parameter, readout))
-    .collect();
-  // as the threshold turns, the bend goes along a line that rises a decibel out for each
-  // decibel in, which the makeup lifts whole. dragged along the way of that line the dot keeps
-  // to the pointer, over the length of the line for the whole turn
-  let [from, to] = [0.0, 1.0].map(|threshold| Vec2::from(bend(&[threshold, 0.0, 0.0, 0.0, 0.0])));
+  ]
+}
+
+/// Where the parameters that bend the curve stand, each in its own units.
+#[derive(Clone, Copy, PartialEq)]
+struct Shape {
+  /// The threshold in decibels.
+  threshold: f32,
+  ratio: f32,
+  /// The makeup gain in decibels.
+  makeup: f32,
+}
+
+impl Shape {
+  /// Returns the shape as the parameters stand in a frame.
+  fn of(frame: &Frame<'_>, params: Params) -> Self {
+    Self::at(
+      [params.threshold, params.ratio, params.makeup].map(|parameter| frame.value(parameter)),
+    )
+  }
+
+  /// Returns the shape of the threshold, the ratio and the makeup at parts of their turns.
+  fn at([threshold, ratio, makeup]: [f32; 3]) -> Self {
+    Self {
+      threshold: LEVELS.plain(threshold),
+      ratio: RATIOS.plain(ratio),
+      makeup: MAKEUPS.plain(makeup),
+    }
+  }
+
+  /// Returns the level that comes out for a level that goes in.
+  ///
+  /// Both are in decibels.
+  fn level_out(self, level: f32) -> f32 {
+    level - reduction(level, self.threshold, self.ratio) + self.makeup
+  }
+
+  /// Returns where on the curve's picture a level in is.
+  fn on_curve(self, level: f32) -> [f32; 2] {
+    curve_plot().at([LEVELS.turn(level), LEVELS_OUT.turn(self.level_out(level))])
+  }
+
+  /// Returns where the dot on the bend is.
+  fn bend(self) -> [f32; 2] {
+    self.on_curve(self.threshold)
+  }
+}
+
+/// Returns the way the dot on the bend is dragged.
+///
+/// As the threshold turns, the bend goes along a line that rises a decibel out for each decibel
+/// in, which the makeup lifts whole. Dragged along the way of that line the dot keeps to the
+/// pointer, over the length of the line for the whole turn.
+fn bend_drag() -> Drag {
+  let [from, to] = [0.0, 1.0].map(|threshold| Vec2::from(Shape::at([threshold, 0.0, 0.0]).bend()));
   let line = to - from;
-  let mut bend = Control::new(THRESHOLD, readout);
-  bend.feel.drag = Drag::Along {
+  Drag::Along {
     way: line.normalize().into(),
     turn: 1.0 / line.length(),
-  };
-  bend.wheel = Some(RATIO);
-  controls.push(bend);
-  (dials, controls)
-}
-
-/// Returns the level that comes out for a level that goes in.
-///
-/// Both are in decibels. `values` is where each parameter stands, as a part of its whole turn.
-fn level_out(level: f32, values: &[f32]) -> f32 {
-  let threshold = LEVELS.plain(values[THRESHOLD]);
-  let ratio = RATIOS.plain(values[RATIO]);
-  level - reduction(level, threshold, ratio) + MAKEUPS.plain(values[MAKEUP])
-}
-
-/// Returns where on the curve's picture a level in is.
-fn on_curve(level: f32, values: &[f32]) -> [f32; 2] {
-  curve_plot().at([
-    LEVELS.turn(level),
-    LEVELS_OUT.turn(level_out(level, values)),
-  ])
-}
-
-/// Returns where the dot on the bend is.
-fn bend(values: &[f32]) -> [f32; 2] {
-  on_curve(LEVELS.plain(values[THRESHOLD]), values)
+  }
 }
 
 /// Returns the lines that divide the curve's picture.
@@ -195,14 +229,9 @@ fn bend(values: &[f32]) -> [f32; 2] {
 /// There is one for each twelve decibels, and one where the level out is the level in.
 fn curve_grid() -> Flat {
   let (mut flat, plot) = (Flat::default(), curve_plot());
-  plot.divide(&mut flat, 5, 7);
+  plot.divide(&mut flat, 5, 7, GRID);
   let same = |level: f32| plot.at([LEVELS.turn(level), LEVELS_OUT.turn(level)]);
-  flat.line(
-    same(LEVELS.plain(0.0)),
-    same(LEVELS.plain(1.0)),
-    1.0,
-    shared::GRID,
-  );
+  flat.line(same(LEVELS.plain(0.0)), same(LEVELS.plain(1.0)), 1.0, GRID);
   // the loudest that goes in, as a level out, named at the left, where the curve is under it
   // whatever the makeup
   let [x, y] = plot.at([0.0, LEVELS_OUT.turn(LEVELS.plain(1.0))]);
@@ -217,19 +246,13 @@ fn curve_grid() -> Flat {
 
 /// Returns the curve of the level out over the level in.
 ///
-/// The dot is on its bend.
-///
-/// `held` is whether the dot is held down.
-fn curve(values: &[f32], held: bool) -> Flat {
+/// The dot is on its bend. `held` is whether the dot is held down.
+fn curve(shape: Shape, held: bool) -> Flat {
   let mut flat = Flat::default();
   // straight to the bend and straight on from it
-  let levels = [
-    LEVELS.plain(0.0),
-    LEVELS.plain(values[THRESHOLD]),
-    LEVELS.plain(1.0),
-  ];
-  flat.curve(&levels.map(|level| on_curve(level, values)), 2.2, TRACE);
-  shared::dot(&mut flat, bend(values), DOT_REACH, INK, held);
+  let levels = [LEVELS.plain(0.0), shape.threshold, LEVELS.plain(1.0)];
+  flat.curve(&levels.map(|level| shape.on_curve(level)), 2.2, TRACE);
+  shared::dot(&mut flat, shape.bend(), DOT_REACH, INK, held);
   flat
 }
 
@@ -247,7 +270,7 @@ fn riding(at: [f32; 2]) -> Flat {
 /// There is one for each twelve decibels up.
 fn past_grid() -> Flat {
   let (mut flat, plot) = (Flat::default(), past_plot());
-  plot.divide(&mut flat, 6, 5);
+  plot.divide(&mut flat, 6, 5, GRID);
   flat
 }
 
@@ -295,247 +318,134 @@ fn past_reduction((reductions, threshold): &(Vec<f32>, f32)) -> Flat {
   flat
 }
 
-/// The panel as potpot draws it.
+/// Returns the panel and its parameters.
 ///
-/// It holds its meshes, each made once.
-struct Compressor {
-  /// The renderer, which also finds the pointer on the scene.
-  renderer: Renderer,
-  /// What each of the scene's objects is, in the same order.
-  targets: Vec<Option<Target>>,
-  /// Everything that never moves or changes.
-  fixed: Drawn,
-  screens: [Screen; 2],
-  /// The index of each screen's face in `fixed`.
-  faces: [usize; 2],
-  /// The lines and lettering on each screen.
-  grids: [Arc<Flat>; 2],
-  /// The curve and its dot.
-  ///
-  /// They are drawn from the parameters and whether the dot is held.
-  curve: Picture<(Vec<f32>, bool)>,
-  /// The dot that rides the curve, drawn from where it is.
-  riding: Picture<[f32; 2]>,
-  past_level: Picture<Vec<f32>>,
-  past_reduction: Picture<(Vec<f32>, f32)>,
-  /// Where the dot on the bend was last drawn.
-  bend: [f32; 2],
-  /// A knob's body and the line painted on it.
-  knob: [Arc<Mesh>; 2],
-  /// How far across each knob's middle is.
-  ///
-  /// Two are under each screen, and the last is under the meters.
-  knob_xs: [f32; KNOBS],
-  /// How far across each meter's middle is.
-  meter_xs: [f32; METERS.len()],
-  /// The meter of a level and the meter of the reduction.
-  ///
-  /// The reduction's lights are all of one color.
-  meters: [Meter; 2],
-  segment: Arc<Mesh>,
+/// `values` holds where each parameter stands, `dials` are the ones [`dials`] returns, and `feed`
+/// is what the audio thread writes.
+fn panel(values: &Arc<[AtomicU32]>, dials: [Dial; 5], feed: Feed) -> (Panel<Param>, Params) {
+  let mut panel = Panel::new("potpot compressor", SIZE);
+  panel.settings.feed = feed;
+  // dimmed, so that what the screens show stands out
+  panel.light = Light {
+    color: Vec3::splat(0.7),
+    ..Light::default()
+  };
+  let params = Params::add(&mut panel, values, dials);
+  let size = Vec2::from(SIZE);
+  let ink = Style::default().ink;
+  panel.letters("COMPRESSOR", [size.x / 2.0, 22.0], 9.0, ink);
+  panel.screws(16.0, 6.0);
+
+  let [curve_screen, past_screen] = [(CURVE_GLASS, CURVE), (PAST_GLASS, PAST_SCREEN)]
+    .map(|(glass, middle)| panel.screen(Screen::new(glass.x, glass.y), middle));
+  // what the wide screen's two lines are, each named under it in paint of its own color
+  let paint = |[red, green, blue, _]: Color| Material::ink(Vec3::new(red, green, blue));
+  // each at an end of the screen, clear of the knobs under its middle
+  let named = [("LEVEL IN", -130.0, LOUD_EDGE), ("REDUCTION", 130.0, INK)];
+  for (name, aside, color) in named {
+    let at = [PAST_SCREEN.x + aside, CAPTION_Y];
+    panel.letters(name, at, 6.5, paint(color));
+  }
+
+  // the gaps the meters' lights sit in, with what each shows over it
+  let level = Meter::ladder(18, 12.0, METER_FOOT - METER_TOP);
+  // the meters, and the knob under them, in the room right of the wide screen
+  let across = |middle: Vec2, glass: Vec2| [middle.x - glass.x / 2.0, middle.x + glass.x / 2.0];
+  let room = [across(PAST_SCREEN, PAST_GLASS)[1], size.x];
+  let meter_xs: [f32; METERS.len()] = shared::centered(room, METER_SLOT);
+  for ((slot, name), x) in METERS.into_iter().zip(meter_xs) {
+    if slot == REDUCTION {
+      reduction_meter(&mut panel, level, x);
+    } else {
+      let shown = move |frame: &Frame<'_>| METERED.turn(frame.feed()[slot]);
+      panel.meter([x, METER_FOOT], level, shown);
+    }
+    panel.letters(name, [x, METER_TOP - 14.0], 6.5, ink);
+  }
+
+  let knob = Knob::chicken_head(26.0, 22.0);
+  let scale = Arc::new(parts::ticks(
+    11,
+    parts::KNOB_SWEEP,
+    knob.radius + 6.0,
+    knob.radius + 11.0,
+    5,
+  ));
+  let [threshold, ratio] = shared::centered(across(CURVE, CURVE_GLASS), KNOB_SLOT);
+  let [attack, release] = shared::centered(across(PAST_SCREEN, PAST_GLASS), KNOB_SLOT);
+  // two under each screen, and the last under the meters
+  let knobs = [
+    (params.threshold, "THRESHOLD", threshold),
+    (params.ratio, "RATIO", ratio),
+    (params.attack, "ATTACK", attack),
+    (params.release, "RELEASE", release),
+    (params.makeup, "MAKEUP", layout::middle(room)),
+  ];
+  for (parameter, name, x) in knobs {
+    let on_panel = Mat4::from_translation(Vec3::new(x, KNOB_Y, 0.0));
+    panel.place(&scale, on_panel, ink);
+    panel
+      .knob(parameter, [x, KNOB_Y], knob)
+      .label(name)
+      .readout();
+  }
+
+  // the dot on the bend, a control on the threshold whose wheel turns the ratio
+  let bend = (panel.control(params.threshold))
+    .drag(bend_drag())
+    .wheel(params.ratio)
+    .id();
+  // the dot lies flat on the screen, so it is found by its place
+  panel.draw(move |frame, drawn| {
+    let at = Shape::of(frame, params).bend();
+    drawn.spot(at, DOT_REACH, Target::Control(bend.place()));
+  });
+
+  // each layer is made again only when what it shows is new
+  panel.layer(curve_screen, |_| (), |()| curve_grid());
+  let bent = move |frame: &Frame<'_>| (Shape::of(frame, params), frame.held(bend));
+  panel.layer(curve_screen, bent, |&(shape, held)| curve(shape, held));
+  let at = move |frame: &Frame<'_>| Shape::of(frame, params).on_curve(frame.feed()[IN]);
+  panel.layer(curve_screen, at, |at| riding(*at));
+  let levels = |frame: &Frame<'_>| frame.feed()[PAST..PAST + BLOCKS].to_vec();
+  panel.layer(past_screen, levels, |levels| past_level(levels));
+  panel.layer(past_screen, |_| (), |()| past_grid());
+  let reductions = move |frame: &Frame<'_>| {
+    let reductions = frame.feed()[PAST + BLOCKS..].to_vec();
+    (reductions, frame.value(params.threshold))
+  };
+  panel.layer(past_screen, reductions, past_reduction);
+
+  let [red, green, blue, _] = TRACE;
+  panel.glow(curve_screen, Vec3::new(red, green, blue), 0.8);
+  panel.glow(past_screen, Vec3::new(1.0, 0.7, 0.3), 0.8);
+  (panel, params)
 }
 
-impl Compressor {
-  fn new(gpu: &Gpu) -> Self {
-    let size = Vec2::from(SIZE);
-    let ink = Material::ink(Vec3::splat(0.88));
-    let mut fixed = Drawn::default();
-    fixed.put(
-      parts::plate(size.x, size.y, 6.0),
-      Vec2::ZERO,
-      Material::brushed(Vec3::new(0.24, 0.25, 0.28)),
-    );
-    fixed.letters("COMPRESSOR", Vec2::new(size.x / 2.0, 22.0), 9.0, ink);
-    fixed.screws(size, 16.0, 6.0);
-
-    let screens = [CURVE_GLASS, PAST_GLASS].map(|glass| Screen::new(glass.x, glass.y));
-    let mut faces = [0; 2];
-    for ((screen, face), middle) in screens.iter().zip(&mut faces).zip([CURVE, PAST_SCREEN]) {
-      *face = fixed.objects.len();
-      fixed.put(screen.face(), middle, shared::glass());
-      fixed.put(screen.bezel(), middle, Material::glossy(BLACK));
-    }
-    // what the wide screen's two lines are, each named under it in paint of its own color
-    let paint = |[red, green, blue, _]: Color| Material::ink(Vec3::new(red, green, blue));
-    // each at an end of the screen, clear of the knobs under its middle
-    let named = [("LEVEL IN", -130.0, LOUD_EDGE), ("REDUCTION", 130.0, INK)];
-    for (name, aside, color) in named {
-      let at = Vec2::new(PAST_SCREEN.x + aside, CAPTION_Y);
-      fixed.letters(name, at, 6.5, paint(color));
-    }
-
-    // the gaps the meters' lights sit in, with what each shows over it
-    let level = Meter::ladder(18, 12.0, METER_FOOT - METER_TOP);
-    let reduced = Meter {
-      yellow_from: 0.0,
-      red_from: 2.0,
-      ..level
-    };
-    // the meters, and the knob under them, in the room right of the wide screen
-    let across = |middle: Vec2, glass: Vec2| [middle.x - glass.x / 2.0, middle.x + glass.x / 2.0];
-    let room = [across(PAST_SCREEN, PAST_GLASS)[1], size.x];
-    let meter_xs = shared::centered(room, METER_SLOT);
-    let seat = Arc::new(level.seat());
-    for ((_, name), x) in METERS.into_iter().zip(meter_xs) {
-      fixed.extend(level.seats(&seat, x, METER_FOOT));
-      fixed.letters(name, Vec2::new(x, METER_TOP - 14.0), 6.5, ink);
-    }
-
-    let knob = Knob::chicken_head(26.0, 22.0);
-    let scale = Arc::new(parts::ticks(
-      11,
-      parts::KNOB_SWEEP,
-      knob.radius + 6.0,
-      knob.radius + 11.0,
-      5,
-    ));
-    let [threshold, ratio] = shared::centered(across(CURVE, CURVE_GLASS), KNOB_SLOT);
-    let [attack, release] = shared::centered(across(PAST_SCREEN, PAST_GLASS), KNOB_SLOT);
-    let knob_xs = [threshold, ratio, attack, release, layout::middle(room)];
-    for (control, (name, x)) in KNOB_NAMES.into_iter().zip(knob_xs).enumerate() {
-      let on_panel = Mat4::from_translation(Vec3::new(x, KNOB_Y, 0.0));
-      fixed.place(&scale, on_panel, ink, None);
-      fixed.letters(name, Vec2::new(x, NAME_Y), 7.0, ink);
-      fixed.readout(Vec2::new(x, READOUT_Y), READOUT, control);
-    }
-
-    Self {
-      renderer: Renderer::new(gpu.device, gpu.format),
-      targets: Vec::new(),
-      fixed,
-      screens,
-      faces,
-      grids: [Arc::new(curve_grid()), Arc::new(past_grid())],
-      curve: Picture::new(),
-      riding: Picture::new(),
-      past_level: Picture::new(),
-      past_reduction: Picture::new(),
-      bend: [0.0; 2],
-      knob: [knob.body(), knob.line()].map(Arc::new),
-      knob_xs,
-      meter_xs,
-      segment: Arc::new(level.segment()),
-      meters: [level, reduced],
-    }
+/// Adds the meter of the gain reduction, whose middle is `x` across.
+///
+/// The reduction grows down from the top: its meter is a level's turned half around. Its lights
+/// are all of one color, and throw no light on the panel.
+fn reduction_meter(panel: &mut Panel<Param>, level: Meter, x: f32) {
+  let seat = Arc::new(level.seat());
+  for seat in level.seats(&seat, x, METER_FOOT) {
+    panel.place(&seat.mesh, seat.transform, seat.material);
   }
-
-  /// Returns the scene and what each of its objects is.
-  ///
-  /// `values` is where each parameter stands, `feed` is what the audio thread wrote, and `held`
-  /// is the control that is held down.
-  fn scene(
-    &mut self,
-    values: &[f32],
-    feed: &[f32],
-    held: Option<usize>,
-  ) -> (Scene, Vec<Option<Target>>) {
-    // the scene owns this frame's objects, so the ones that never move are copied into it
-    let mut drawn = self.fixed.clone();
-    let [curve_screen, past_screen] = self.screens;
-    let [red, green, blue, _] = TRACE;
-    let mut lamps: Vec<_> =
-      (curve_screen.lamps(CURVE.x, CURVE.y, Vec3::new(red, green, blue), 0.8))
-        .chain(past_screen.lamps(PAST_SCREEN.x, PAST_SCREEN.y, Vec3::new(1.0, 0.7, 0.3), 0.8))
-        .collect();
-
-    let plastic = [Material::satin(CREAM), Material::matte(BLACK)];
-    for (control, x) in self.knob_xs.into_iter().enumerate() {
-      let at = Vec2::new(x, KNOB_Y);
-      drawn.knob(&self.knob, plastic, at, values[control], control);
-    }
-
-    let [level, reduced] = self.meters;
-    for ((slot, _), x) in METERS.into_iter().zip(self.meter_xs) {
-      if slot == REDUCTION {
-        // the reduction grows down from the top: its meter is a level's turned half around
-        let shown = REDUCTIONS.turn(feed[slot]);
-        let turned =
-          Mat4::from_translation(Vec3::new(x, METER_TOP, 0.0)) * Mat4::from_rotation_z(PI);
-        drawn.extend(
-          (reduced.lights(&self.segment, 0.0, 0.0, shown, None)).map(|light| Object {
-            transform: turned * light.transform,
-            ..light
-          }),
-        );
-      } else {
-        let shown = METERED.turn(feed[slot]);
-        drawn.extend(level.lights(&self.segment, x, METER_FOOT, shown, None));
-        lamps.extend(level.lamp(x, METER_FOOT, shown));
-      }
-    }
-
-    // each layer is made again only when what it shows is new
-    let on_bend = held == Some(BEND);
-    let draw = |(values, held): &(Vec<f32>, bool)| curve(values, *held);
-    (self.curve).show((values.to_vec(), on_bend), draw);
-    let at = on_curve(feed[IN], values);
-    (self.riding).show(at, |at| riding(*at));
-
-    let (levels, reductions) = feed[PAST..].split_at(BLOCKS);
-    (self.past_level).show(levels.to_vec(), |levels| past_level(levels));
-    let from = (reductions.to_vec(), values[THRESHOLD]);
-    (self.past_reduction).show(from, past_reduction);
-
-    let [curve_grid, past_grid] = &self.grids;
-    let [curve_face, past_face] = self.faces;
-    drawn.objects[curve_face].picture = vec![
-      Arc::clone(curve_grid),
-      self.curve.layer(),
-      self.riding.layer(),
-    ];
-    drawn.objects[past_face].picture = vec![
-      self.past_level.layer(),
-      Arc::clone(past_grid),
-      self.past_reduction.layer(),
-    ];
-
-    let scene = Scene {
-      size: SIZE.into(),
-      heights: [-8.0, 40.0],
-      lean: Vec2::new(0.0, -0.25),
-      // dimmed, so that what the screens show stands out
-      light: Light {
-        color: Vec3::splat(0.7),
-        ..Light::default()
-      },
-      look: Look::default(),
-      objects: drawn.objects,
-      lamps,
-    };
-    (scene, drawn.targets)
-  }
-}
-
-impl Skin for Compressor {
-  fn prepare(&mut self, gpu: &Gpu, view: &View, over: &mut Flat) {
-    self.bend = bend(view.values);
-    let (scene, targets) = self.scene(view.values, view.feed, view.held);
-    (self.renderer).prepare(gpu.device, gpu.queue, &scene, view.pixels);
-    self.targets = targets;
-    for (control, x) in self.knob_xs.into_iter().enumerate() {
-      shared::written(over, view, control, Vec2::new(x, READOUT_Y), LETTERS);
-    }
-  }
-
-  fn draw(&self, encoder: &mut wgpu::CommandEncoder, target: &wgpu::TextureView, place: [u32; 4]) {
-    shared::render(&self.renderer, encoder, target, place);
-  }
-
-  fn changed(&self) -> Option<&[[u32; 4]]> {
-    self.renderer.changed()
-  }
-
-  fn settled(&self) -> bool {
-    self.renderer.settled()
-  }
-
-  fn target_at(&self, at: [f32; 2]) -> Option<Target> {
-    // the dot lies flat on the screen, so it is found by its place and the rest by the scene
-    if shared::dot_at(&[self.bend], at, DOT_REACH).is_some() {
-      return Some(Target::Control(BEND));
-    }
-    self.targets[self.renderer.pick(at.into())?]
-  }
+  let reduced = Meter {
+    yellow_from: 0.0,
+    red_from: 2.0,
+    ..level
+  };
+  let segment = Arc::new(level.segment());
+  let turned = Mat4::from_translation(Vec3::new(x, METER_TOP, 0.0)) * Mat4::from_rotation_z(PI);
+  panel.draw(move |frame, drawn| {
+    let shown = REDUCTIONS.turn(frame.feed()[REDUCTION]);
+    let lights = reduced.lights(&segment, 0.0, 0.0, shown, None);
+    drawn.extend(lights.map(|light| Object {
+      transform: turned * light.transform,
+      ..light
+    }));
+  });
 }
 
 /// A made-up drum loop, a sample at a time.
@@ -588,7 +498,7 @@ fn decibels(size: f32) -> f32 {
 ///
 /// It works a sample at a time within the block, the way a plugin's audio thread does, and writes
 /// the feed at the end of the block.
-fn sound(feed: Feed, values: Arc<[AtomicU32]>) -> impl FnMut() + Send {
+fn sound(feed: Feed, values: Arc<[AtomicU32]>, params: Params) -> impl FnMut() + Send {
   let samples = (RATE * BLOCK.as_secs_f32()) as usize;
   let mut drums = Drums {
     noise: Noise::new(),
@@ -600,12 +510,16 @@ fn sound(feed: Feed, values: Arc<[AtomicU32]>) -> impl FnMut() + Send {
   let mut shown = [LEVELS.plain(0.0); 2];
   let mut past = [[LEVELS.plain(0.0); BLOCKS], [0.0; BLOCKS]];
   move || {
-    let plain = |parameter: usize, axis: Axis| axis.plain(shared::value(&values, parameter));
-    let (threshold, ratio) = (plain(THRESHOLD, LEVELS), plain(RATIO, RATIOS));
-    let makeup = plain(MAKEUP, MAKEUPS);
+    let plain =
+      |parameter: Parameter, axis: Axis| axis.plain(shared::value(&values, parameter.place()));
+    let (threshold, ratio) = (plain(params.threshold, LEVELS), plain(params.ratio, RATIOS));
+    let makeup = plain(params.makeup, MAKEUPS);
     // the part of its way to a new reduction that is left after one sample
     let left = |milliseconds: f32| (-1000.0 / (milliseconds * RATE)).exp();
-    let (attack, release) = (left(plain(ATTACK, ATTACKS)), left(plain(RELEASE, RELEASES)));
+    let (attack, release) = (
+      left(plain(params.attack, ATTACKS)),
+      left(plain(params.release, RELEASES)),
+    );
 
     let (mut largest, mut most) = ([0.0_f32; 2], 0.0_f32);
     for _ in 0..samples {
@@ -639,15 +553,17 @@ fn sound(feed: Feed, values: Arc<[AtomicU32]>) -> impl FnMut() + Send {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-  let mut settings = Settings::new("potpot compressor", SIZE);
   let feed = Feed::new(PAST + BLOCKS * 2);
-  settings.feed = feed.clone();
-  let (dials, controls) = wiring();
-  let (params, values) = shared::params(dials);
+  let dials = dials();
+  let values = shared::values(&dials);
+  let (panel, params) = panel(&values, dials, feed.clone());
   let sound = shared::window::Sound {
-    block: Box::new(sound(feed, values)),
+    block: Box::new(sound(feed, values, params)),
     every: BLOCK,
     pictured_after: PICTURED_AFTER,
   };
-  shared::window::run(settings, params, controls, Some(sound), Compressor::new)
+  let (settings, params, controls, face) = panel.into_parts();
+  shared::window::run(settings, params, controls, Some(sound), |gpu| {
+    Lit::new(gpu, face)
+  })
 }
