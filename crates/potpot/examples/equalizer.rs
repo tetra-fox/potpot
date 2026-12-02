@@ -33,11 +33,11 @@ use std::time::Duration;
 use potpot::glam::{Mat4, Vec2, Vec3};
 use potpot::parts::{self, Button, Fader, Knob, Meter, Screen};
 use potpot::{Light, Material, Mesh};
-use potpot_panel::{ControlId, Frame, Glow, Lit, Panel, Parameter};
+use potpot_panel::{ControlId, Dot, Frame, Glow, Lit, Panel, Parameter};
 use potpot_window::controls::Point;
 use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
-use potpot_window::controls::interaction::{Dial, Push, Target};
+use potpot_window::controls::interaction::{Dial, Push};
 use potpot_window::controls::layout::{self, Pack};
 use potpot_window::controls::plot::{Chart, Plot};
 use potpot_window::controls::response::{self, Band, Kind};
@@ -344,13 +344,10 @@ fn grid() -> Flat {
   flat
 }
 
-/// Returns the curve of the bands that are on, and the dots.
+/// Returns the curve of the bands that are on.
 ///
-/// There is a dot for each band, on or off.
-///
-/// `held` is the band one of whose controls is held down. That band's dot is filled, and where
-/// the band stands is written out at the top right of the picture, or at its foot while the
-/// curve is up there.
+/// `held` is the band one of whose controls is held down. Where that band stands is written out
+/// at the top right of the picture, or at its foot while the curve is up there.
 fn curve(stands: &[Stand; BANDS.len()], held: Option<usize>) -> Flat {
   let (mut flat, plot) = (Flat::default(), plot());
   let sounding: Vec<Band> = bands(stands).into_iter().flatten().collect();
@@ -376,18 +373,6 @@ fn curve(stands: &[Stand; BANDS.len()], held: Option<usize>) -> Flat {
     let crossed = (points.iter()).any(|point| point[0] > left - 6.0 && point[1] < y + 22.0);
     let top = if crossed { plot.max[1] - 30.0 } else { y + 6.0 };
     flat.legend(&written, [left, top], 7.0, 1.2, [red, green, blue, 1.0]);
-  }
-  for (band, stand) in stands.iter().enumerate() {
-    // a band that is off keeps its dot, dimmed
-    let dimmed = if stand.on { 1.0 } else { 0.3 };
-    let [red, green, blue] = (BANDS[band].color * dimmed).to_array();
-    shared::dot(
-      &mut flat,
-      stand.dot(),
-      DOT_REACH,
-      [red, green, blue, 1.0],
-      held == Some(band),
-    );
   }
   flat
 }
@@ -437,8 +422,8 @@ fn panel(
   let button = Button::round(BUTTON_SIZE, 7.0);
   let hole = Material::matte(SEAT);
   let strips = strips();
-  // each band's dot, and all five of its controls
-  let controls: [(ControlId, [ControlId; 5]); BANDS.len()] = std::array::from_fn(|place| {
+  // all five of each band's controls, its dot first
+  let held_by: [[ControlId; 5]; BANDS.len()] = std::array::from_fn(|place| {
     let (start, strip, band) = (&BANDS[place], &strips[place], params[place]);
     // dragged over the whole picture, so the dot keeps to the pointer
     let dot = (panel.control_pad(band.frequency, band.gain, plot().size()))
@@ -475,10 +460,8 @@ fn panel(
       let line = Mesh::cuboid(-half, half + Vec3::Z * 0.2);
       panel.put(line, [strip.span[0], DIVIDER_Y], hole);
     }
-    (dot, [dot, frequency_knob, fader_control, q_knob, on_button])
+    [dot, frequency_knob, fader_control, q_knob, on_button]
   });
-  let dots = controls.map(|(dot, _)| dot);
-  let held_by = controls.map(|(_, band)| band);
 
   // the gaps the meters' lights sit in, and what they show over them
   let meter = Meter::ladder(18, 11.0, GLASS.y);
@@ -490,15 +473,8 @@ fn panel(
   }
   panel.letters("OUT", [METERS_X, 30.0], 6.5, ink);
 
-  // the dots lie flat on the screen, so each is found by its place
-  panel.draw(move |frame, drawn| {
-    for (band, dot) in params.iter().zip(dots) {
-      let at = band.stand(|parameter| frame.value(parameter)).dot();
-      drawn.spot(at, DOT_REACH, Target::Control(dot.place()));
-    }
-  });
-
-  // the screen's three layers, each made again only when what it shows is new
+  // the screen's three layers and the dots over them, each made again only when what it shows
+  // is new
   let bins = |frame: &Frame<'_>| frame.feed()[..BINS].to_vec();
   panel.layer(screen, bins, |bins| spectrum(bins));
   panel.layer(screen, |_| (), |()| grid());
@@ -508,6 +484,21 @@ fn panel(
     (stands, held)
   };
   panel.layer(screen, shown, |(stands, held)| curve(stands, *held));
+  for ((start, band), controls) in BANDS.iter().zip(params).zip(held_by) {
+    let color = start.color;
+    panel.dot(screen, controls[0], move |frame| {
+      let stand = band.stand(|parameter| frame.value(parameter));
+      // a band that is off keeps its dot, dimmed
+      let dimmed = if stand.on { 1.0 } else { 0.3 };
+      let [red, green, blue] = (color * dimmed).to_array();
+      Dot {
+        at: stand.dot(),
+        reach: DOT_REACH,
+        color: [red, green, blue, 1.0],
+        filled: controls.iter().any(|control| frame.held(*control)),
+      }
+    });
+  }
   let [red, green, blue, _] = CYAN;
   panel.glow(screen, Vec3::new(red, green, blue), 1.0);
   (panel, params)
