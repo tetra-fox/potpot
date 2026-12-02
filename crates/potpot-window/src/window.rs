@@ -970,10 +970,11 @@ impl<S: Skin> Window<S> {
   ) -> Result<T, arboard::Error> {
     let mut clipboard =
       (self.clipboard.try_borrow_mut()).map_err(|_| arboard::Error::ClipboardOccupied)?;
-    if clipboard.is_none() {
-      *clipboard = Some(arboard::Clipboard::new()?);
-    }
-    with(clipboard.as_mut().expect("it was just made"))
+    let clipboard = match &mut *clipboard {
+      Some(clipboard) => clipboard,
+      empty => empty.insert(arboard::Clipboard::new()?),
+    };
+    with(clipboard)
   }
 
   fn copy(&self, text: String) {

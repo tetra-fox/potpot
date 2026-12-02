@@ -262,16 +262,14 @@ impl Mesh {
     // a way across the path at each point, carried from one ring to the next by the least
     // turn, so that the tube does not twist
     let mut across = Vec::with_capacity(path.len());
-    let first = along[0].any_orthonormal_vector();
-    across.push(first);
+    let mut previous = along[0].any_orthonormal_vector();
+    across.push(previous);
     for pair in along.windows(2) {
-      let previous = *across.last().expect("the first ring has a way across");
       let turned = Quat::from_rotation_arc(pair[0], pair[1]) * previous;
-      across.push(
-        turned
-          .reject_from_normalized(pair[1])
-          .normalize_or(previous),
-      );
+      previous = turned
+        .reject_from_normalized(pair[1])
+        .normalize_or(previous);
+      across.push(previous);
     }
     let out = |index: usize, step: u32| {
       let angle = step as f32 / sides as f32 * TAU;

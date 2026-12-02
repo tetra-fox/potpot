@@ -623,9 +623,13 @@ fn join(spans: &mut Band, mut added: [f32; 2]) {
   apart[..count].sort_unstable_by(|one, other| one[0].total_cmp(&other[0]));
   if count > SPANS {
     let gap = |before: &usize| apart[before + 1][0] - apart[*before][1];
-    let nearest = (0..SPANS)
-      .min_by(|one, other| gap(one).total_cmp(&gap(other)))
-      .expect("there is more than one stretch");
+    let nearest = (1..SPANS).fold(0, |nearest, before| {
+      if gap(&before).total_cmp(&gap(&nearest)).is_lt() {
+        before
+      } else {
+        nearest
+      }
+    });
     apart[nearest][1] = apart[nearest + 1][1];
     apart.copy_within(nearest + 2.., nearest + 1);
     apart[SPANS] = NO_SPAN;
