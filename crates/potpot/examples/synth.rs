@@ -43,10 +43,10 @@ use std::time::Duration;
 use potpot::glam::{Mat4, Vec2, Vec3};
 use potpot::parts::{self, Button, Fader, Keybed, Knob, Pad, Screen};
 use potpot::{Light, Material, Mesh};
-use potpot_panel::{ControlId, Frame, Glow, Lit, Panel, Parameter, ScreenId};
+use potpot_panel::{ControlId, Dot, Frame, Glow, Lit, Panel, Parameter, ScreenId};
 use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
-use potpot_window::controls::interaction::{Dial, Drag, Push, Target};
+use potpot_window::controls::interaction::{Dial, Drag, Push};
 use potpot_window::controls::layout;
 use potpot_window::controls::plot::{Chart, Plot};
 use potpot_window::controls::response::{Band, Kind};
@@ -449,11 +449,10 @@ fn dots(stages: [f32; 4]) -> [[f32; 2]; 3] {
   [1, 2, 4].map(|corner| plot(ENVELOPE).at(corners[corner]))
 }
 
-/// Returns the envelope, with a dot on each dragged corner.
+/// Returns the envelope.
 ///
-/// `stages` is as [`corners`] takes it, and `held` is the dot that is held down, counted
-/// along the envelope.
-fn envelope(&(stages, held): &([f32; 4], Option<usize>)) -> Flat {
+/// `stages` is as [`corners`] takes it.
+fn envelope(stages: [f32; 4]) -> Flat {
   let (mut flat, plot) = (Flat::default(), plot(ENVELOPE));
   plot.divide(&mut flat, 4, 4, shared::GRID);
   let corners = corners(stages);
@@ -468,15 +467,6 @@ fn envelope(&(stages, held): &([f32; 4], Option<usize>)) -> Flat {
   curve.push(plot.at(corners[4]));
   plot.fill(&mut flat, &curve, [0.22, 0.12, 0.02, 1.0]);
   flat.curve(&curve, 2.0, AMBER);
-  for (dot, at) in dots(stages).into_iter().enumerate() {
-    shared::dot(
-      &mut flat,
-      at,
-      DOT_REACH,
-      [1.0, 0.9, 0.7, 1.0],
-      held == Some(dot),
-    );
-  }
   flat
 }
 
@@ -704,24 +694,22 @@ fn add_dots(
   let room = [stage(), plot(ENVELOPE).size()[1]];
   let decay_dot = (panel.control_pad(params.decay, params.sustain, room)).id();
   let release_dot = panel.control(params.release).drag(across).id();
-  let dots_of = [attack_dot, decay_dot, release_dot];
   let stages = move |frame: &Frame<'_>| params.stages().map(|at| frame.value(at));
-  // the dots lie flat on their screen, so each is found by its place
-  panel.draw(move |frame, drawn| {
-    for (dot, at) in dots_of.into_iter().zip(dots(stages(frame))) {
-      drawn.spot(at, DOT_REACH, Target::Control(dot.place()));
-    }
-  });
+  panel.layer(screen, stages, |&stages| envelope(stages));
+  // each dot with the controls that fill it, the dot first
   let held_by = [
-    vec![attack, attack_dot],
-    vec![decay, sustain, decay_dot],
-    vec![release, release_dot],
+    vec![attack_dot, attack],
+    vec![decay_dot, decay, sustain],
+    vec![release_dot, release],
   ];
-  let shown = move |frame: &Frame<'_>| {
-    let held = (held_by.iter()).position(|dot| dot.iter().any(|control| frame.held(*control)));
-    (stages(frame), held)
-  };
-  panel.layer(screen, shown, envelope);
+  for (place, controls) in held_by.into_iter().enumerate() {
+    panel.dot(screen, controls[0], move |frame| Dot {
+      at: dots(stages(frame))[place],
+      reach: DOT_REACH,
+      color: [1.0, 0.9, 0.7, 1.0],
+      filled: controls.iter().any(|control| frame.held(*control)),
+    });
+  }
   let feed = move |frame: &Frame<'_>| (stages(frame), frame.feed()[ALONG], frame.feed()[LEVEL]);
   panel.layer(screen, feed, rider);
 }
