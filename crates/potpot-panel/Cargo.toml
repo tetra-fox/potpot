@@ -10,9 +10,16 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+default = ["nice-plug"]
+# the panel as an editor of the nice-plug plugin wrapper
+nice-plug = ["dep:nice-plug", "potpot-window/nice-plug"]
+
 [dependencies]
 # draws the panel as a lit scene and makes the meshes of its parts
 potpot.workspace = true
 # the window the panel opens in. without the plugin wrapper, which a panel in a window of its
-# own has no use for
+# own has no use for and the nice-plug feature adds
 potpot-window = { path = "../potpot-window", default-features = false }
+# the parameters of the plugin a panel is the editor of
+nice-plug = { version = "0.4.2", optional = true }

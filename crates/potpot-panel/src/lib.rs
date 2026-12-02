@@ -14,6 +14,8 @@
 //! [`Panel::control`] and [`Panel::control_pad`] add a control with nothing drawn for it, and
 //! [`Panel::draw`] adds the caller's own drawing to each [`Frame`].
 //!
+//! [`nice_plug::editor`] makes a panel the editor of a plugin.
+//!
 //! # Examples
 //!
 //! ```no_run
@@ -37,6 +39,8 @@ mod drawn;
 mod elements;
 mod face;
 mod frame;
+#[cfg(feature = "nice-plug")]
+pub mod nice_plug;
 mod plot;
 #[cfg(test)]
 mod tests;
@@ -231,7 +235,8 @@ impl Default for Style {
 
 /// A panel of parts, each bound to a parameter.
 ///
-/// `P` is a parameter as the window takes it: a [`Param`] for a window of its own.
+/// `P` is a parameter as the window takes it: a [`Param`] for a window of its own, and a
+/// [`Bound`](window::nice_plug::Bound) for a plugin's editor.
 ///
 /// # Examples
 ///
