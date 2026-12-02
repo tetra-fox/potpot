@@ -458,6 +458,11 @@ impl<P> Placed<'_, P> {
   }
 
   /// Sets the way a drag turns the part.
+  ///
+  /// On a [`Panel::pad`] it sets only the drag that turns `up`. It replaces the one that keeps
+  /// the puck to the pointer, and a drag across still turns `across` as before. On a
+  /// [`Panel::fader`] it replaces the drag that keeps the cap to the pointer. A
+  /// [`Panel::button`] or [`Panel::switch`] is pressed, not dragged, so it changes nothing there.
   pub fn drag(self, drag: Drag) -> Self {
     self.panel.controls[self.control.place()].feel.drag = drag;
     self
