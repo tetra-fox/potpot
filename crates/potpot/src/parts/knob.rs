@@ -78,7 +78,7 @@ fn ribbon(path: &[Vec2], half_width: f32) -> Mesh {
 /// anything else.
 ///
 /// Every knob points up the panel, toward negative y, before it turns.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Knob {
   /// The knob's widest radius, at its skirt if it has one, in points.
   pub radius: f32,
