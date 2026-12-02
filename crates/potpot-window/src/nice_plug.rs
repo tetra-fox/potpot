@@ -779,7 +779,7 @@ mod tests {
     assert!(with_controls(Arc::clone(&ours), bound.clone(), two).is_ok());
     // a control on a place past the last bound
     let past = vec![Control::new(0, readout), Control::new(2, readout)];
-    let refused = with_controls(Arc::clone(&ours), bound.clone(), past)
+    let refused = with_controls(Arc::clone(&ours), bound, past)
       .expect_err("a control past the last bound is refused");
     assert_eq!((refused.control, refused.fault), (1, Fault::NotAnother));
     // another plugin's parameter that no control is on, which nothing here keeps alive
