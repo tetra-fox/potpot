@@ -232,6 +232,42 @@ impl Default for Style {
 /// A panel of parts, each bound to a parameter.
 ///
 /// `P` is a parameter as the window takes it: a [`Param`] for a window of its own.
+///
+/// # Examples
+///
+/// A part with a look of the caller's own is a [`Panel::control`] and a [`Panel::draw`]
+/// closure.
+///
+/// ```
+/// use std::sync::Arc;
+///
+/// use potpot_panel::Panel;
+/// use potpot_panel::potpot::glam::{Mat4, Vec2, Vec3};
+/// use potpot_panel::potpot::{Material, Mesh, Object};
+/// use potpot_panel::window::Param;
+/// use potpot_panel::window::controls::interaction::{Dial, Drag, Target};
+///
+/// let mut panel = Panel::new("level", [200.0, 80.0]);
+/// let level = panel.param(Param::free(Dial::linear([0.0, 1.0], 0.5, None, 2, "")));
+/// // a bead that slides 160 points across
+/// let bead = (panel.control(level))
+///   .drag(Drag::Along { way: [1.0, 0.0], turn: 1.0 / 160.0 })
+///   .id();
+/// let mesh = Arc::new(Mesh::lathe(&[[8.0, 0.0], [8.0, 6.0], [0.0, 6.0]], 24, true));
+/// panel.draw(move |frame, drawn| {
+///   let at = Vec2::new(20.0 + 160.0 * frame.value(level), 40.0);
+///   drawn.extend([Object {
+///     mesh: Arc::clone(&mesh),
+///     transform: Mat4::from_translation(at.extend(0.0)),
+///     material: Material::glossy(Vec3::splat(0.1)),
+///     picture: Vec::new(),
+///   }]);
+///   drawn.spot(at, 8.0, Target::Control(bead.place()));
+/// });
+/// let (settings, params, controls, _face) = panel.into_parts();
+/// assert_eq!(settings.size, [200.0, 80.0]);
+/// assert_eq!((params.len(), controls.len()), (1, 1));
+/// ```
 pub struct Panel<P> {
   /// The settings the panel's window opens with.
   ///
