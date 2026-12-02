@@ -1,0 +1,300 @@
+//! Parts of a lit plugin panel, each bound to a parameter.
+//!
+//! A [`Panel`] holds a panel's parameters and the parts on it. [`Panel::param`] adds a
+//! parameter and returns its [`Parameter`], and [`Panel::knob`] puts a knob for one at a point.
+//! The [`Placed`] that comes back gives the knob a label and a readout. [`Panel::open`] opens
+//! the panel in a window. [`Panel::into_parts`] hands over what [`window::open`] takes instead,
+//! with the panel's [`Face`] for a [`Lit`] to draw.
+//!
+//! # Examples
+//!
+//! ```no_run
+//! use potpot_panel::Panel;
+//! use potpot_panel::potpot::parts::Knob;
+//! use potpot_panel::window::controls::interaction::Dial;
+//! use potpot_panel::window::{Opening, Param, baseview};
+//!
+//! fn main() -> Result<(), baseview::Error> {
+//!   let mut panel = Panel::new("pan and gain", [240.0, 150.0]);
+//!   let pan = panel.param(Param::free(Dial::linear([-100.0, 100.0], 0.0, None, 0, "")));
+//!   let gain = panel.param(Param::free(Dial::linear([-24.0, 24.0], 0.0, None, 1, " DB")));
+//!   let knob = Knob::chicken_head(22.0, 18.0);
+//!   panel.knob(pan, [70.0, 55.0], knob).label("PAN").readout();
+//!   panel.knob(gain, [170.0, 55.0], knob).label("GAIN").readout();
+//!   panel.open(Opening::alone())?.window.run_until_closed()
+//! }
+//! ```
+
+mod drawn;
+mod elements;
+mod face;
+mod frame;
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+use std::sync::Arc;
+
+use potpot::glam::{Vec2, Vec3};
+use potpot::parts::{self, Knob};
+use potpot::{Light, Look, Material, Mesh, Scene};
+use potpot_window::controls::Point;
+use potpot_window::controls::flat::Color;
+use potpot_window::controls::interaction::Control;
+use potpot_window::wgpu::rwh::HasWindowHandle;
+use potpot_window::{Opened, Opening, Param, Settings, baseview};
+
+use crate::drawn::Drawn;
+use crate::face::Element;
+pub use crate::face::{Face, Lit};
+// what a panel is made of, so that a caller builds on the same versions
+pub use potpot;
+pub use potpot_window as window;
+
+/// The black of knob lines and the frames of readouts.
+///
+/// It is sRGB, and gives back about two hundredths of the light, as black plastic does.
+const BLACK: Vec3 = Vec3::new(0.17, 0.17, 0.18);
+/// The thickness of the panel's plate in points.
+const PLATE: f32 = 6.0;
+
+/// A panel's parameter, known by its place.
+///
+/// The place is among the panel's parameters. It is of the panel whose [`Panel::param`]
+/// returned it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parameter(usize);
+
+impl Parameter {
+  /// Returns its place among the panel's parameters.
+  pub fn place(self) -> usize {
+    self.0
+  }
+}
+
+/// A panel's control, known by its place.
+///
+/// The place is among the panel's controls. It is of the panel that made it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ControlId(usize);
+
+impl ControlId {
+  /// Returns its place among the panel's controls.
+  pub fn place(self) -> usize {
+    self.0
+  }
+}
+
+/// The look a panel's parts take unless one is given.
+#[derive(Clone, Copy, Debug)]
+pub struct Style {
+  /// The material labels are printed in.
+  pub ink: Material,
+  /// The materials of a knob's body and of its line.
+  pub knob: [Material; 2],
+  /// How far a label is under its part's middle, in points.
+  pub label_below: f32,
+  /// The height of a label's letters in points.
+  pub label_tall: f32,
+  /// How far a readout is under its part's middle, in points.
+  pub readout_below: f32,
+  /// Half the size of a readout's glass in points.
+  pub readout_half: Vec2,
+  /// The height of a readout's letters in points.
+  pub readout_tall: f32,
+  /// The number of letters a readout has room for.
+  pub readout_room: usize,
+  /// The color a readout's value is written in.
+  pub readout_ink: Color,
+  /// The color of the block under selected letters in a readout.
+  pub selected: Color,
+}
+
+impl Default for Style {
+  /// Returns cream knobs over names and amber readouts.
+  ///
+  /// - Labels are 7 points tall in pale gray ink, 54 points under a part's middle.
+  /// - Readouts are 64 by 20 points of glass, 80 points under a part's middle, with room for 8
+  ///   letters 7 points tall.
+  fn default() -> Self {
+    Self {
+      ink: Material::ink(Vec3::splat(0.88)),
+      knob: [
+        Material::satin(Vec3::new(0.74, 0.72, 0.66)),
+        Material::matte(BLACK),
+      ],
+      label_below: 54.0,
+      label_tall: 7.0,
+      readout_below: 80.0,
+      readout_half: Vec2::new(32.0, 10.0),
+      readout_tall: 7.0,
+      readout_room: 8,
+      readout_ink: [1.0, 0.66, 0.14, 1.0],
+      selected: [0.45, 0.28, 0.05, 1.0],
+    }
+  }
+}
+
+/// A panel of parts, each bound to a parameter.
+///
+/// `P` is a parameter as the window takes it: a [`Param`] for a window of its own.
+pub struct Panel<P> {
+  /// The settings the panel's window opens with.
+  ///
+  /// Their size is the panel's.
+  pub settings: Settings,
+  /// The light over the panel.
+  pub light: Light,
+  /// How crude the panel's picture is.
+  pub look: Look,
+  /// The lowest and highest z anything on the panel reaches.
+  pub heights: [f32; 2],
+  /// How far a point slides across the picture per unit height.
+  pub lean: Vec2,
+  /// The material of the plate under the parts, if any.
+  pub plate: Option<Material>,
+  /// The look of the parts added from here on.
+  pub style: Style,
+  params: Vec<P>,
+  controls: Vec<Control>,
+  /// The objects that never move.
+  fixed: Drawn,
+  /// The parts that are drawn again for each frame.
+  elements: Vec<Element>,
+  /// The meshes of each knob made so far.
+  ///
+  /// Knobs alike share them.
+  knobs: Vec<(Knob, [Arc<Mesh>; 2])>,
+}
+
+impl<P> Panel<P> {
+  /// Creates a panel called `title`, `size` points wide and high.
+  ///
+  /// The panel has no parameters and no parts yet. It is lit by [`Light::default`] and looks as
+  /// [`Look::default`] has it. Its heights reach from 8 points under the plate to 40 over it,
+  /// and it leans a quarter of a point up the picture for each point of height, so that the
+  /// fronts of its parts show. Its plate is dark brushed metal, and its parts take
+  /// [`Style::default`].
+  pub fn new(title: impl Into<String>, size: Point) -> Self {
+    Self {
+      settings: Settings::new(title, size),
+      light: Light::default(),
+      look: Look::default(),
+      heights: [-8.0, 40.0],
+      lean: Vec2::new(0.0, -0.25),
+      plate: Some(Material::brushed(Vec3::new(0.24, 0.25, 0.28))),
+      style: Style::default(),
+      params: Vec::new(),
+      controls: Vec::new(),
+      fixed: Drawn::default(),
+      elements: Vec::new(),
+      knobs: Vec::new(),
+    }
+  }
+
+  /// Adds a parameter to the panel.
+  pub fn param(&mut self, param: P) -> Parameter {
+    self.params.push(param);
+    Parameter(self.params.len() - 1)
+  }
+
+  /// Returns the panel's settings, parameters, controls and face.
+  ///
+  /// They are what [`window::open`] and [`window::picture`] take, with a [`Lit`] made from the
+  /// face as the skin.
+  pub fn into_parts(self) -> (Settings, Vec<P>, Vec<Control>, Face) {
+    let size = Vec2::from(self.settings.size);
+    let mut fixed = Drawn::default();
+    if let Some(material) = self.plate {
+      fixed.put(parts::plate(size.x, size.y, PLATE), Vec2::ZERO, material);
+    }
+    fixed.objects.extend(self.fixed.objects);
+    fixed.targets.extend(self.fixed.targets);
+    let scene = Scene {
+      size,
+      heights: self.heights,
+      lean: self.lean,
+      light: self.light,
+      look: self.look,
+      objects: fixed.objects,
+      lamps: Vec::new(),
+    };
+    let face = Face::new(scene, fixed.targets, self.elements);
+    (self.settings, self.params, self.controls, face)
+  }
+
+  /// Adds a control and returns it.
+  fn push_control(&mut self, control: Control) -> ControlId {
+    self.controls.push(control);
+    ControlId(self.controls.len() - 1)
+  }
+}
+
+impl Panel<Param> {
+  /// Opens a window on the panel.
+  ///
+  /// The window is the one [`window::open`] opens, with a [`Lit`] drawing the panel.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error if a side of the panel's size is not a finite number of points, one at
+  /// least.
+  ///
+  /// Returns an error if the system cannot make the window, or the window cannot be set up in
+  /// it.
+  pub fn open<W: HasWindowHandle>(
+    self,
+    opening: Opening<'_, W>,
+  ) -> Result<Opened, baseview::Error> {
+    let (settings, params, controls, face) = self.into_parts();
+    potpot_window::open(settings, params, controls, opening, |gpu| {
+      Lit::new(gpu, face)
+    })
+  }
+}
+
+impl<P> fmt::Debug for Panel<P> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("Panel")
+      .field("settings", &self.settings)
+      .field("parameters", &self.params.len())
+      .field("controls", &self.controls)
+      .finish_non_exhaustive()
+  }
+}
+
+/// A part just put on a panel.
+///
+/// It takes a label and a readout.
+pub struct Placed<'a, P> {
+  panel: &'a mut Panel<P>,
+  control: ControlId,
+  /// The part's middle on the panel.
+  at: Vec2,
+}
+
+impl<P> Placed<'_, P> {
+  /// Adds the part's name under it.
+  ///
+  /// It is printed in [`Style::ink`], [`Style::label_below`] under the part's middle.
+  pub fn label(self, text: &str) -> Self {
+    let style = self.panel.style;
+    let at = self.at + Vec2::new(0.0, style.label_below);
+    self.panel.letters(text, at, style.label_tall, style.ink);
+    self
+  }
+
+  /// Returns the part's control.
+  pub fn id(self) -> ControlId {
+    self.control
+  }
+}
+
+impl<P> fmt::Debug for Placed<'_, P> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.debug_struct("Placed")
+      .field("control", &self.control)
+      .field("at", &self.at)
+      .finish_non_exhaustive()
+  }
+}

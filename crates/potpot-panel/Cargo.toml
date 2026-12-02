@@ -1,0 +1,18 @@
+[package]
+name = "potpot-panel"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Parts of a lit plugin panel, each bound to a parameter"
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+# draws the panel as a lit scene and makes the meshes of its parts
+potpot.workspace = true
+# the window the panel opens in. without the plugin wrapper, which a panel in a window of its
+# own has no use for
+potpot-window = { path = "../potpot-window", default-features = false }

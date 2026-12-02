@@ -1279,6 +1279,14 @@ name = "potpot-controls"
 version = "0.1.0"
 
 [[package]]
+name = "potpot-panel"
+version = "0.1.0"
+dependencies = [
+ "potpot",
+ "potpot-window",
+]
+
+[[package]]
 name = "potpot-window"
 version = "0.1.0"
 dependencies = [
