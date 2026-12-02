@@ -10,6 +10,11 @@ license = "MIT OR Apache-2.0"
 missing_docs = "warn"
 missing_debug_implementations = "warn"
 
+# a failure is handled or its impossibility is stated with a reason, never unwrapped by habit
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+
 [workspace.dependencies]
 glam = "0.30"
 potpot = { path = "crates/potpot" }

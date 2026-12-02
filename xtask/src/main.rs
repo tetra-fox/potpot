@@ -22,6 +22,10 @@ const EMBEDDED: [&str; 5] = [
 ];
 
 fn main() -> ExitCode {
+  #[expect(
+    clippy::expect_used,
+    reason = "the xtask's manifest sits in the workspace root"
+  )]
   let root = Path::new(env!("CARGO_MANIFEST_DIR"))
     .parent()
     .expect("the xtask is inside the workspace");

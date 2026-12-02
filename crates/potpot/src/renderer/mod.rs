@@ -1517,6 +1517,10 @@ fn fill_sets(
   format: wgpu::TextureFormat,
   mut blocks: &[u8],
 ) {
+  #[expect(
+    clippy::expect_used,
+    reason = "every format in `TEXTURE_FORMATS` is block compressed"
+  )]
   let block = format
     .block_copy_size(None)
     .expect("a compressed format has a block size");

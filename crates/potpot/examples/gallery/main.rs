@@ -75,6 +75,10 @@ impl Skin for Gallery {
 
   fn target_at(&self, at: [f32; 2]) -> Option<Target> {
     let object = self.renderer.pick(at.into())?;
+    #[expect(
+      clippy::expect_used,
+      reason = "`prepare` lays out the page it marks as shown"
+    )]
     let (_, targets) = self.panels[self.shown]
       .as_ref()
       .expect("the page shown was laid out");

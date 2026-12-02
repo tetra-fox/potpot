@@ -12,6 +12,7 @@
 #[path = "gallery/panels/mod.rs"]
 mod panels;
 
+use std::error::Error;
 use std::time::{Duration, Instant};
 
 use potpot::{Look, Place, Renderer, wgpu};
@@ -29,17 +30,15 @@ const HOLD: u64 = 64 << 20;
 /// The copies that keep the GPU busy ahead of each frame.
 const HOLDS: usize = 16;
 
-fn main() {
+fn main() -> Result<(), Box<dyn Error>> {
   let instance = wgpu::Instance::default();
   let adapter =
-    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))
-      .expect("a graphics adapter is found");
+    pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions::default()))?;
   eprintln!("timing on {}", adapter.get_info().name);
   let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
     required_features: wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TEXTURE_COMPRESSION_BC,
     ..Default::default()
-  }))
-  .expect("the adapter opens a device with timestamp queries");
+  }))?;
 
   let size = SIZE.map(|side| side as u32 * SCALE);
   let format = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -105,7 +104,7 @@ fn main() {
     });
   };
 
-  let knobs_page = panels::page("knobs").expect("the gallery has a knobs page");
+  let knobs_page = panels::page("knobs").ok_or("the gallery has no knobs page")?;
   let (mut scene, _) = panels::panel(knobs_page, Look::default());
   // the parts of the first knob, which turn with it
   let turned = |turn: f32| panels::on_panel(knobs::turned(0, turn));
@@ -120,7 +119,7 @@ fn main() {
 
   let period = f64::from(queue.get_timestamp_period());
   // the gpu time of a frame of a scene, in milliseconds
-  let timed = |renderer: &mut Renderer, scene: &potpot::Scene| {
+  let timed = |renderer: &mut Renderer, scene: &potpot::Scene| -> Result<f64, wgpu::PollError> {
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
     stamp(&mut encoder, 0);
     for _ in 0..HOLDS {
@@ -139,12 +138,14 @@ fn main() {
     encoder.resolve_query_set(&queries, 0..3, &resolved, 0);
     encoder.copy_buffer_to_buffer(&resolved, 0, &read, 0, stamps);
     queue.submit([encoder.finish()]);
+    #[expect(
+      clippy::expect_used,
+      reason = "a map that fails has no caller to report to"
+    )]
     read.slice(..).map_async(wgpu::MapMode::Read, |result| {
       result.expect("the timestamps map")
     });
-    device
-      .poll(wgpu::PollType::wait_indefinitely())
-      .expect("the device finishes");
+    device.poll(wgpu::PollType::wait_indefinitely())?;
     let [held, started, ended] = {
       let mapped = read.slice(..).get_mapped_range();
       let mut stamps = [0; 3];
@@ -160,11 +161,13 @@ fn main() {
       hold_time > prepared,
       "the gpu was held for {hold_time:?}, less than the {prepared:?} the frame took to prepare"
     );
-    nanoseconds(ended - started).as_secs_f64() * 1e3
+    Ok(nanoseconds(ended - started).as_secs_f64() * 1e3)
   };
 
   // the first picture refined, all of which is unsettled
-  let mut whole: Vec<f64> = (0..IDLE).map(|_| timed(&mut renderer, &scene)).collect();
+  let mut whole = (0..IDLE)
+    .map(|_| timed(&mut renderer, &scene))
+    .collect::<Result<Vec<_>, _>>()?;
   // settled before the drag, so that only the part the knob turns in is left to refine after
   while !renderer.settled() {
     renderer.prepare(&device, &queue, &scene, size);
@@ -176,10 +179,12 @@ fn main() {
     for &index in &turning {
       scene.objects[index].transform = now;
     }
-    frames.push(timed(&mut renderer, &scene));
+    frames.push(timed(&mut renderer, &scene)?);
   }
   // and then the knob let go of, while the part it was turned in is refined a sample at a time
-  let mut refining: Vec<f64> = (0..IDLE).map(|_| timed(&mut renderer, &scene)).collect();
+  let mut refining = (0..IDLE)
+    .map(|_| timed(&mut renderer, &scene))
+    .collect::<Result<Vec<_>, _>>()?;
 
   frames.sort_by(f64::total_cmp);
   let at = |share: f64| frames[((frames.len() - 1) as f64 * share).round() as usize];
@@ -198,4 +203,5 @@ fn main() {
       samples[samples.len() / 2]
     );
   }
+  Ok(())
 }

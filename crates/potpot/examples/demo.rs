@@ -461,6 +461,10 @@ impl Face {
 
   /// Shows the wave of `feed` on the scope.
   fn show(&mut self, feed: &[f32]) {
+    #[expect(
+      clippy::expect_used,
+      reason = "`main` makes the feed `WAVE + SAMPLES` long"
+    )]
     let wave = feed[WAVE..WAVE + SAMPLES]
       .try_into()
       .expect("the feed has every sample");

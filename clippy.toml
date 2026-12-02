@@ -1,0 +1,3 @@
+# a test that cannot reach its assertion fails there, which is the report it should give
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
