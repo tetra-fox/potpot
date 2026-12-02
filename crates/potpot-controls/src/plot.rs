@@ -44,7 +44,9 @@ impl Plot {
     }
   }
 
-  /// Adds the region under a line through `points`, down to the plot's foot.
+  /// Adds the region under a line through points.
+  ///
+  /// The region runs through `points` and down to the plot's foot, in `color`.
   pub fn fill(&self, flat: &mut Flat, points: &[Point], color: Color) {
     flat.area(points, self.max[1], color);
   }
@@ -58,9 +60,13 @@ impl Plot {
 pub struct Chart {
   /// The part of the screen the chart is drawn in.
   pub plot: Plot,
-  /// The axis the first value of a place lies along, from the left edge to the right.
+  /// The axis across the plot.
+  ///
+  /// The first value of a place lies along it, from the left edge to the right.
   pub across: Axis,
-  /// The axis the second value of a place lies along, from the foot to the top.
+  /// The axis up the plot.
+  ///
+  /// The second value of a place lies along it, from the foot to the top.
   pub up: Axis,
 }
 
@@ -72,7 +78,7 @@ impl Chart {
     self.plot.at([self.across.turn(across), self.up.turn(up)])
   }
 
-  /// Returns the points of a run of values spread evenly across the chart.
+  /// Returns the points of values spread evenly.
   ///
   /// The first value is at the left edge and the last at the right, each as high as
   /// [`up`](Self::up) puts it. A single value is at the left edge.

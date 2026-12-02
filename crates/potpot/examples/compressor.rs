@@ -114,7 +114,9 @@ const LOUD_EDGE: Color = [0.2, 0.62, 0.7, 1.0];
 /// How far down the names printed under the screens are.
 const CAPTION_Y: f32 = 294.0;
 
-/// Returns the chart of the level out over the level in, on the curve's screen.
+/// Returns the chart on the curve's screen.
+///
+/// The level in runs across it and the level out up it.
 fn curve_chart() -> Chart {
   Chart {
     plot: Screen::new(CURVE_GLASS.x, CURVE_GLASS.y).plot(CURVE, INSET),
