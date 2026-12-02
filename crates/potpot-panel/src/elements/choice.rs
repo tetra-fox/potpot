@@ -14,9 +14,11 @@ use crate::{BLACK, Panel, Parameter, Placed, SEAT};
 impl<P> Panel<P> {
   /// Adds a selector, a row of keys of which one is chosen.
   ///
-  /// The row's middle is at `at`, and each key has its name of `names` printed on it. The
-  /// choices share the parameter's turn evenly, the first at its start and the last at its end.
-  /// A press on a key chooses it, and the chosen key is in and lit.
+  /// The row's middle is at `at`, and each key has its name of `names` printed on it. A press
+  /// on a key puts the parameter as many steps from the start of its turn as the key is from the
+  /// first, as a [`Target::Choice`] does. The key in and lit is the one the value is nearest, with
+  /// the first at the turn's start and the last at its end. So the parameter's dial has to have one
+  /// step fewer over its whole turn than there are `names`.
   ///
   /// The keys are [`Style::rubber`](crate::Style::rubber), the chosen one
   /// [`Style::chosen`](crate::Style::chosen), in a frame of
