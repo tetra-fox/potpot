@@ -1,5 +1,6 @@
 //! The view of a frame that a panel's parts read.
 
+use potpot_window::Pressed;
 use potpot_window::controls::interaction::{Edit, Reading, Target};
 
 use crate::{ControlId, Parameter};
@@ -26,6 +27,8 @@ pub struct Frame<'a> {
   pub(crate) arrow: Option<Target>,
   /// The place of the page shown among the panel's pages.
   pub(crate) page: usize,
+  /// The notes whose keys are down.
+  pub(crate) notes: Pressed,
 }
 
 impl<'a> Frame<'a> {

@@ -330,7 +330,7 @@ fn panel(values: &Arc<[AtomicU32]>, dials: [Dial; 11], feed: Feed) -> (Panel<Par
   panel.plate = Some(Material::powder_coat(PLATE));
   let style = &mut panel.style;
   style.ink = ink();
-  style.readout_below = READOUTS;
+  style.readout_offset = Vec2::new(0.0, READOUTS);
   style.readout_half = READOUT;
   style.readout_tall = LETTERS;
   style.readout_room = 5;
@@ -366,7 +366,7 @@ fn face(panel: &mut Panel<Param>, params: Params) {
     panel,
     stops.seats(&Arc::new(stops.seat()), BOUNCE_AT.x, BOUNCE_AT.y),
   );
-  panel.style.label_below = UPPER_NAMES;
+  panel.style.label_offset = Vec2::new(0.0, UPPER_NAMES);
   panel.style.knob = [Material::glossy(BLACK), Material::matte(Vec3::splat(0.9))];
   panel
     .knob(params.bright, BRIGHT_AT, bright_knob())
@@ -376,7 +376,7 @@ fn face(panel: &mut Panel<Param>, params: Params) {
     .knob(params.hue, HUE_AT, hue_knob())
     .readout()
     .label("HUE");
-  panel.style.label_below = LOWER_NAMES;
+  panel.style.label_offset = Vec2::new(0.0, LOWER_NAMES);
   panel.style.knob = [Material::spun(ALUMINUM), Material::matte(BLACK)];
   panel
     .knob(params.bounce, BOUNCE_AT, bounce_knob())
@@ -453,9 +453,10 @@ fn face(panel: &mut Panel<Param>, params: Params) {
   panel.letters("SCOPE", [SCOPE.x, SCOPE.y + LOWER_NAMES], 7.0, ink());
 
   // the xy pad, whose puck sets where the light comes from
-  panel.style.label_below = UPPER_NAMES;
+  panel.style.label_offset = Vec2::new(0.0, UPPER_NAMES);
   let xy = Pad::new(XY_SIZE.x, XY_SIZE.y);
-  (panel.pad(params.light_across, params.light_up, XY, xy)).label("ANGLE");
+  let unlit = |_: &Frame<'_>| Glow::default();
+  (panel.pad(params.light_across, params.light_up, XY, xy, unlit)).label("ANGLE");
   page_key(panel, "SETUP", SETUP);
 }
 

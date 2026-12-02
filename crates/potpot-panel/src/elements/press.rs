@@ -24,6 +24,17 @@ pub struct Glow {
   pub thrown: f32,
 }
 
+impl Default for Glow {
+  /// Returns a glow of no light.
+  fn default() -> Self {
+    Self {
+      color: Vec3::ZERO,
+      level: 0.0,
+      thrown: 0.0,
+    }
+  }
+}
+
 impl<P> Panel<P> {
   /// Adds a switch that is pressed in a collar.
   ///

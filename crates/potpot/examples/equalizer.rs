@@ -427,9 +427,9 @@ fn panel(
   let style = &mut panel.style;
   style.ink = ink;
   style.knob = [Material::spun(ALUMINUM), Material::matte(BLACK)];
-  style.label_below = NAME_Y - CONTROLS_Y;
+  style.label_offset = Vec2::new(0.0, NAME_Y - CONTROLS_Y);
   style.label_tall = LETTERS;
-  style.readout_below = READOUT_Y - CONTROLS_Y;
+  style.readout_offset = Vec2::new(0.0, READOUT_Y - CONTROLS_Y);
   style.readout_half = READOUT;
   style.readout_tall = LETTERS;
   let params = add_params(&mut panel, values, dials);

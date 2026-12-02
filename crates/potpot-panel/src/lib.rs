@@ -6,9 +6,9 @@
 //! the panel in a window. [`Panel::into_parts`] hands over what [`window::open`] takes instead,
 //! with the panel's [`Face`] for a [`Lit`] to draw.
 //!
-//! Faders, switches, buttons, pads, selectors and steppers are added the same way. A panel with
-//! more than one page sets [`Settings::pages`], and [`Panel::page`] chooses the page that parts
-//! land on.
+//! Faders, switches, buttons, pads, selectors and steppers are added the same way, and
+//! [`Panel::keybed`] adds keys that play notes. A panel with more than one page sets
+//! [`Settings::pages`], and [`Panel::page`] chooses the page that parts land on.
 //!
 //! [`Panel::screen`] adds a screen, whose picture [`Panel::layer`] draws in layers.
 //! [`Panel::control`] and [`Panel::control_pad`] add a control with nothing drawn for it, and
@@ -49,12 +49,12 @@ use potpot::parts::{self, Knob, Meter};
 use potpot::{Light, Look, Material, Mesh, Scene};
 use potpot_window::controls::Point;
 use potpot_window::controls::flat::Color;
-use potpot_window::controls::interaction::Control;
+use potpot_window::controls::interaction::{Control, Drag};
 use potpot_window::wgpu::rwh::HasWindowHandle;
 use potpot_window::{Opened, Opening, Param, Settings, baseview};
 
 pub use crate::drawn::Drawn;
-use crate::elements::Mounted;
+use crate::elements::{Bed, Mounted};
 pub use crate::elements::{Glow, Wired};
 use crate::face::Element;
 pub use crate::face::{Face, Lit};
@@ -114,12 +114,14 @@ pub struct Style {
   pub ink: Material,
   /// The materials of a knob's body and of its line.
   pub knob: [Material; 2],
-  /// How far a label is under its part's middle, in points.
-  pub label_below: f32,
+  /// The angle a knob turns through over its parameter's whole turn, in radians.
+  pub sweep: f32,
+  /// Where a label's middle is from its part's middle, in points.
+  pub label_offset: Vec2,
   /// The height of a label's letters in points.
   pub label_tall: f32,
-  /// How far a readout is under its part's middle, in points.
-  pub readout_below: f32,
+  /// Where a readout's middle is from its part's middle, in points.
+  pub readout_offset: Vec2,
   /// Half the size of a readout's glass in points.
   pub readout_half: Vec2,
   /// The height of a readout's letters in points.
@@ -154,11 +156,16 @@ pub struct Style {
   pub surface: Material,
   /// The material of the frame around a selector's keys.
   pub selector: Material,
+  /// The materials of a keybed's white keys and of its black keys.
+  pub keys: [Material; 2],
+  /// The color a key is lit in while its note is down.
+  pub played: Vec3,
 }
 
 impl Default for Style {
   /// Returns cream knobs over names and amber readouts.
   ///
+  /// - Knobs turn through [`parts::KNOB_SWEEP`].
   /// - Labels are 7 points tall in pale gray ink, 54 points under a part's middle.
   /// - Readouts are 64 by 20 points of glass, 80 points under a part's middle, with room for 8
   ///   letters 7 points tall.
@@ -170,6 +177,7 @@ impl Default for Style {
   /// - Faders have a black glossy cap with a white stripe, in a slot 5 points wide.
   /// - Collars and rims are chrome, pads have a black glossy surface, and selectors a darker
   ///   chrome frame.
+  /// - A keybed's keys are glossy ivory and black, and lit amber while their notes are down.
   fn default() -> Self {
     let rubber = Material::silicone(Vec3::splat(0.62));
     Self {
@@ -178,9 +186,10 @@ impl Default for Style {
         Material::satin(Vec3::new(0.74, 0.72, 0.66)),
         Material::matte(BLACK),
       ],
-      label_below: 54.0,
+      sweep: parts::KNOB_SWEEP,
+      label_offset: Vec2::new(0.0, 54.0),
       label_tall: 7.0,
-      readout_below: 80.0,
+      readout_offset: Vec2::new(0.0, 80.0),
       readout_half: Vec2::new(32.0, 10.0),
       readout_tall: 7.0,
       readout_room: 8,
@@ -202,6 +211,11 @@ impl Default for Style {
       chrome: Material::chrome(Vec3::splat(0.8)),
       surface: Material::glossy(Vec3::splat(0.02)),
       selector: Material::chrome(Vec3::splat(0.7)),
+      keys: [
+        Material::glossy(Vec3::new(0.95, 0.94, 0.9)),
+        Material::glossy(BLACK),
+      ],
+      played: Vec3::new(1.0, 0.66, 0.14),
     }
   }
 }
@@ -336,7 +350,7 @@ impl<P> Panel<P> {
           objects,
           lamps: sheet.fixed.lamps,
         };
-        face::Page::new(scene, targets, sheet.elements, screens)
+        face::Page::new(scene, targets, sheet.beds, sheet.elements, screens)
       })
       .collect();
     let face = Face::new(pages, self.light, self.settings.page);
@@ -377,6 +391,8 @@ struct Sheet {
   fixed: Drawn,
   /// The parts that are drawn again for each frame.
   elements: Vec<Element>,
+  /// The keybeds, where a press plays a key.
+  beds: Vec<Bed>,
 }
 
 impl Panel<Param> {
@@ -420,7 +436,7 @@ impl<P> fmt::Debug for Panel<P> {
 
 /// A part just put on a panel.
 ///
-/// It takes a label and a readout.
+/// It takes a label, a readout and the way a drag turns it.
 pub struct Placed<'a, P> {
   panel: &'a mut Panel<P>,
   control: ControlId,
@@ -429,13 +445,19 @@ pub struct Placed<'a, P> {
 }
 
 impl<P> Placed<'_, P> {
-  /// Adds the part's name under it.
+  /// Adds the part's name by it.
   ///
-  /// It is printed in [`Style::ink`], [`Style::label_below`] under the part's middle.
+  /// It is printed in [`Style::ink`], [`Style::label_offset`] from the part's middle.
   pub fn label(self, text: &str) -> Self {
     let style = self.panel.style;
-    let at = self.at + Vec2::new(0.0, style.label_below);
+    let at = self.at + style.label_offset;
     self.panel.letters(text, at, style.label_tall, style.ink);
+    self
+  }
+
+  /// Sets the way a drag turns the part.
+  pub fn drag(self, drag: Drag) -> Self {
+    self.panel.controls[self.control.place()].feel.drag = drag;
     self
   }
 

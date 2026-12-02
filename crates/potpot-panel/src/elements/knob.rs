@@ -12,8 +12,8 @@ use crate::{Panel, Parameter, Placed};
 impl<P> Panel<P> {
   /// Adds a knob that turns a parameter.
   ///
-  /// The knob's middle is at `at`. It turns through [`parts::KNOB_SWEEP`] over the parameter's
-  /// whole turn, and its body and line take [`Style::knob`](crate::Style::knob).
+  /// The knob's middle is at `at`. It turns through [`Style::sweep`](crate::Style::sweep) over
+  /// the parameter's whole turn, and its body and line take [`Style::knob`](crate::Style::knob).
   ///
   /// # Panics
   ///
@@ -23,11 +23,11 @@ impl<P> Panel<P> {
     let readout = Readout::new(self.style.readout_room);
     let control = self.push_control(Control::new(self.place_of(parameter), readout));
     let meshes = self.knob_meshes(knob);
-    let materials = self.style.knob;
+    let (materials, sweep) = (self.style.knob, self.style.sweep);
     let target = Some(Target::Control(control.place()));
     self.sheet().elements.push(Box::new(move |frame, drawn| {
       let turn = frame.value(parameter);
-      let transform = parts::knob_transform(at.x, at.y, turn, parts::KNOB_SWEEP);
+      let transform = parts::knob_transform(at.x, at.y, turn, sweep);
       for (mesh, material) in meshes.iter().zip(materials) {
         drawn.place(mesh, transform, material, target);
       }

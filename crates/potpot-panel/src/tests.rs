@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
 use potpot::glam::Vec2;
-use potpot::parts::{Fader, Knob, Meter, Screen};
+use potpot::parts::{Fader, Keybed, Knob, Meter, Screen};
 use potpot_window::controls::flat::Flat;
 use potpot_window::controls::interaction::{Control, Dial, Drag, Interaction, Target};
-use potpot_window::{Param, Settings};
+use potpot_window::{Param, Pressed, Settings};
 
 use crate::frame::Frame;
 use crate::{ControlId, Face, Panel, Parameter};
@@ -64,6 +64,7 @@ fn lay_out_page(face: &mut Face, interaction: &Interaction, values: &[f32], page
     held: None,
     arrow: None,
     page,
+    notes: Pressed::default(),
   };
   face.frame(&frame, &mut Flat::default());
 }
@@ -77,12 +78,12 @@ fn picked(face: &Face, at: Vec2) -> Option<Target> {
 fn each_knob_and_readout_is_picked_as_its_own_control() {
   let (mut face, interaction, controls) = two_knobs();
   lay_out(&mut face, &interaction, &[0.2, 0.8]);
-  let readout_below = crate::Style::default().readout_below;
+  let readout_offset = crate::Style::default().readout_offset;
   for (at, control) in KNOBS.into_iter().zip(controls) {
     let at = Vec2::from(at);
     let place = control.place();
     assert_eq!(picked(&face, at), Some(Target::Control(place)));
-    let readout = at + Vec2::new(0.0, readout_below);
+    let readout = at + readout_offset;
     assert_eq!(picked(&face, readout), Some(Target::Readout(place)));
   }
 }
@@ -213,4 +214,24 @@ fn a_faders_cap_is_picked_where_its_value_puts_it() {
     let at = middle + Vec2::new(0.0, travel * (0.5 - value));
     assert_eq!(picked(&face, at), target, "the cap at {value}");
   }
+}
+
+#[test]
+fn a_press_on_a_keybed_plays_the_key_seen_there() {
+  let (mut panel, _, [knob, _]) = panel_of_two_knobs();
+  let middle = Vec2::new(120.0, 120.0);
+  // two white keys, C and D, with C sharp over the gap between them
+  let keybed = Keybed::new(60..=62, 30.0, 40.0);
+  panel.keybed(middle, keybed);
+  let (mut face, interaction) = wired(panel);
+  lay_out(&mut face, &interaction, &[0.5, 0.5]);
+  // the line of sight meets the keys' tops a little up the panel from where they are drawn
+  let seen = |at: Vec2| picked(&face, middle + at + face.shown().scene.lean * keybed.height);
+  let key = |note, velocity| Some(Target::Key { note, velocity });
+  // near the front of the white keys, struck hard, and near the back of the black key
+  assert_eq!(seen(Vec2::new(-15.0, 19.0)), key(60, 124));
+  assert_eq!(seen(Vec2::new(0.0, -19.0)), key(61, 6));
+  assert_eq!(seen(Vec2::new(15.0, 19.0)), key(62, 124));
+  let left = Vec2::from(KNOBS[0]);
+  assert_eq!(picked(&face, left), Some(Target::Control(knob.place())));
 }

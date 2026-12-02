@@ -12,6 +12,7 @@ use potpot_window::controls::interaction::Target;
 use potpot_window::{Gpu, Skin, View, wgpu};
 
 use crate::drawn::{Drawn, Spot};
+use crate::elements::Bed;
 use crate::frame::Frame;
 
 /// A part of a panel that is drawn again for each frame.
@@ -43,6 +44,7 @@ pub(crate) struct Page {
   fixed_lamps: usize,
   /// The spots of the frame last laid out.
   spots: Vec<Spot>,
+  beds: Vec<Bed>,
   elements: Vec<Element>,
   screens: Vec<Screen>,
 }
@@ -56,6 +58,7 @@ impl Page {
   pub(crate) fn new(
     scene: Scene,
     targets: Vec<Option<Target>>,
+    beds: Vec<Bed>,
     elements: Vec<Element>,
     screens: Vec<Screen>,
   ) -> Self {
@@ -65,6 +68,7 @@ impl Page {
       scene,
       targets,
       spots: Vec::new(),
+      beds,
       elements,
       screens,
     }
@@ -105,14 +109,18 @@ impl Page {
 
   /// Returns the [`Target`] at a point as last laid out.
   ///
-  /// The last spot that reaches the point has it. With none, `pick` returns the object seen at
-  /// the point, by its place in the scene.
+  /// The last spot that reaches the point has it, and then a key of a keybed. With neither,
+  /// `pick` returns the object seen at the point, by its place in the scene.
   fn target_at(&self, at: Vec2, pick: impl FnOnce(Vec2) -> Option<usize>) -> Option<Target> {
     let spot = (self.spots.iter()).rfind(|spot| spot.at.distance(at) <= spot.reach);
-    match spot {
-      Some(spot) => Some(spot.target),
-      None => self.targets[pick(at)?],
+    if let Some(spot) = spot {
+      return Some(spot.target);
     }
+    let lean = self.scene.lean;
+    if let Some(key) = (self.beds.iter()).find_map(|bed| bed.target_at(at, lean)) {
+      return Some(key);
+    }
+    self.targets[pick(at)?]
   }
 }
 
@@ -154,8 +162,8 @@ impl Face {
 
   /// Returns the [`Target`] at a point of the page last laid out.
   ///
-  /// The last spot that reaches the point has it. With none, `pick` returns the object seen at
-  /// the point, by its place in the page's scene.
+  /// The last spot that reaches the point has it, and then a key of a keybed. With neither,
+  /// `pick` returns the object seen at the point, by its place in the page's scene.
   pub(crate) fn target_at(
     &self,
     at: Vec2,
@@ -209,6 +217,7 @@ impl Skin for Lit {
       held: view.held,
       arrow: view.arrow,
       page: view.page,
+      notes: view.notes,
     };
     self.face.frame(&frame, over);
     let scene = &self.face.shown().scene;

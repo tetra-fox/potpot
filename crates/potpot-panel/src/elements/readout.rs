@@ -7,13 +7,13 @@ use crate::frame::Frame;
 use crate::{ControlId, Placed, Style};
 
 impl<P> Placed<'_, P> {
-  /// Adds a window under the part that its value is written in.
+  /// Adds a window by the part that its value is written in.
   ///
-  /// The window is [`Style::readout_below`] under the part's middle, and its glass reaches
+  /// The window is [`Style::readout_offset`] from the part's middle, and its glass reaches
   /// [`Style::readout_half`] to each side. A double click on it starts a value being typed.
   pub fn readout(self) -> Self {
     let style = self.panel.style;
-    let middle = self.at + Vec2::new(0.0, style.readout_below);
+    let middle = self.at + style.readout_offset;
     let control = self.control;
     let sheet = self.panel.sheet();
     sheet.fixed.readout(middle, style.readout_half, control);

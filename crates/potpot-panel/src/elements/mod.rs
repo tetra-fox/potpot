@@ -5,6 +5,7 @@
 mod choice;
 mod control;
 mod fader;
+mod keybed;
 mod knob;
 mod meter;
 mod pad;
@@ -18,6 +19,7 @@ use potpot::glam::{Mat4, Vec2};
 use potpot::{Material, Mesh};
 
 pub use crate::elements::control::Wired;
+pub(crate) use crate::elements::keybed::Bed;
 pub use crate::elements::press::Glow;
 pub(crate) use crate::elements::screen::Mounted;
 use crate::frame::Frame;
