@@ -246,7 +246,9 @@ impl Params {
     }
   }
 
-  /// Returns the envelope's four parameters, in the order drawn from.
+  /// Returns the envelope's four parameters.
+  ///
+  /// They are in the order the envelope is drawn from.
   fn stages(self) -> [Parameter; 4] {
     [self.attack, self.decay, self.sustain, self.release]
   }
@@ -520,8 +522,8 @@ fn panel(
 
 /// Adds the three screens and returns the envelope's.
 ///
-/// Each is under its section's name, and the scope and the response are drawn on theirs. A line is cut in the panel between two
-/// sections, and one over the keys.
+/// Each is under its section's name, and the scope and the response are drawn on theirs. A line
+/// is cut in the panel between two sections, and one over the keys.
 fn add_screens(panel: &mut Panel<Param>, params: Params) -> ScreenId {
   let ink = panel.style.ink;
   let sections = [
@@ -652,10 +654,10 @@ fn add_faders(panel: &mut Panel<Param>, params: Params) -> [ControlId; 4] {
   })
 }
 
-/// Adds the keybed and the button beside it that starts the made-up run.
+/// Adds the keybed and the button beside it.
 ///
-/// A key is down while its note is, and lit in the envelope's color. The button is lit while
-/// the run plays.
+/// A key is down while its note is, and lit in the envelope's color. The button starts the
+/// made-up run, and is lit while the run plays.
 fn add_keys(panel: &mut Panel<Param>, params: Params) {
   let [red, green, blue, _] = AMBER;
   let amber = Vec3::new(red, green, blue);
@@ -680,10 +682,10 @@ fn add_keys(panel: &mut Panel<Param>, params: Params) {
 
 /// Adds the envelope's dots and its picture.
 ///
-/// The dots are on the envelope's corners. The first is dragged across for the attack, the second across for the decay and up for
-/// the sustain, and the last across for the release. A dot is filled while it is dragged, and
-/// so it is while a fader on its parameters is. The four controls are the faders', in the order
-/// of [`Params::stages`].
+/// The dots are on the envelope's corners. The first is dragged across for the attack, the
+/// second across for the decay and up for the sustain, and the last across for the release. A
+/// dot is filled while it is dragged, and so it is while a fader on its parameters is. The four
+/// controls are the faders', in the order of [`Params::stages`].
 fn add_dots(
   panel: &mut Panel<Param>,
   params: Params,
@@ -777,8 +779,8 @@ impl Voice {
 
   /// Takes the envelope on by the time of one block.
   ///
-  /// The four are the plain values of [`STAGES`]: the times in milliseconds and the sustain
-  /// in hundredths.
+  /// The four are the plain values of the parameters of [`Params::stages`]: the times in
+  /// milliseconds and the sustain in hundredths.
   fn advance(&mut self, [attack, decay, sustain, release]: [f32; 4]) {
     let Some(stage) = self.stage else {
       return;
