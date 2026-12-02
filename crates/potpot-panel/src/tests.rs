@@ -183,7 +183,8 @@ fn a_control_on_the_second_page_is_picked_there_alone() {
   let [left, _] = KNOBS;
   let behind = panel.knob(first, left, Knob::round(20.0, 20.0)).id();
   let (settings, params, wiring, mut face) = panel.into_parts();
-  assert_eq!(settings.pages, 2);
+  assert_eq!(wiring[knob.place()].page, 0);
+  assert_eq!(wiring[behind.place()].page, 1);
   let interaction = interaction(&settings, params, wiring);
   let at = Vec2::from(left);
   lay_out_page(&mut face, &interaction, &[0.5, 0.5], 0);
