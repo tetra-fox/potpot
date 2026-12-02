@@ -11,8 +11,8 @@
 //! land on.
 //!
 //! [`Panel::screen`] adds a screen, whose picture [`Panel::layer`] draws in layers.
-//! [`Panel::control`] adds a control with nothing drawn for it, and [`Panel::draw`] adds the
-//! caller's own drawing to each [`Frame`].
+//! [`Panel::control`] and [`Panel::control_pad`] add a control with nothing drawn for it, and
+//! [`Panel::draw`] adds the caller's own drawing to each [`Frame`].
 //!
 //! # Examples
 //!

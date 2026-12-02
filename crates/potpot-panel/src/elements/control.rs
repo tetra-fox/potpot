@@ -2,6 +2,7 @@
 
 use std::fmt;
 
+use potpot::glam::Vec2;
 use potpot_window::controls::interaction::{Control, Drag, Readout};
 
 use crate::{ControlId, Panel, Parameter};
@@ -19,6 +20,40 @@ impl<P> Panel<P> {
   pub fn control(&mut self, parameter: Parameter) -> Wired<'_, P> {
     let readout = Readout::new(self.style.readout_room);
     let control = self.push_control(Control::new(self.place_of(parameter), readout));
+    Wired {
+      panel: self,
+      control,
+    }
+  }
+
+  /// Adds a control dragged both ways, with nothing drawn for it.
+  ///
+  /// A drag to the right turns `across` and a drag up the panel turns `up`, which is the
+  /// control's own parameter. Each parameter goes through its whole turn over its side of
+  /// `room`, the width and height in points of the room the drawn control moves in. So a dot
+  /// drawn where the two parameters put it in that room keeps to the pointer.
+  ///
+  /// A [`Drawn::spot`](crate::Drawn::spot) in a [`Panel::draw`] closure is where it is pressed.
+  ///
+  /// # Panics
+  ///
+  /// Panics if `across` or `up` is not one of this panel's parameters.
+  ///
+  /// Panics if a side of `room` is not a finite number of points above zero.
+  pub fn control_pad(
+    &mut self,
+    across: Parameter,
+    up: Parameter,
+    room: impl Into<Vec2>,
+  ) -> Wired<'_, P> {
+    let readout = Readout::new(self.style.readout_room);
+    let wired = Control::pad(
+      self.place_of(across),
+      self.place_of(up),
+      room.into().into(),
+      readout,
+    );
+    let control = self.push_control(wired);
     Wired {
       panel: self,
       control,
