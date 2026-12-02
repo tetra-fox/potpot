@@ -1,8 +1,8 @@
 //! Pictures on a screen, placed by part or by plain value.
 
-use crate::Point;
 use crate::axis::Axis;
 use crate::flat::{Color, Flat};
+use crate::{Point, stroke};
 
 /// The part of a screen its picture is drawn in.
 ///
@@ -89,6 +89,46 @@ impl Chart {
       .map(|(place, value)| self.plot.at([place as f32 / last, self.up.turn(*value)]))
       .collect()
   }
+
+  /// Adds lines through the chart at plain values.
+  ///
+  /// A line at each of `across` runs from the foot to the top, and one at each of `up` from the
+  /// left edge to the right, all in `color`. A value past either end of its axis gets no line,
+  /// since [`at`](Self::at) would put it on the edge.
+  pub fn lines(&self, flat: &mut Flat, across: &[f32], up: &[f32], color: Color) {
+    for &value in across.iter().filter(|value| self.across.holds(**value)) {
+      let x = self.across.turn(value);
+      flat.line(self.plot.at([x, 0.0]), self.plot.at([x, 1.0]), 1.0, color);
+    }
+    for &value in up.iter().filter(|value| self.up.holds(**value)) {
+      let y = self.up.turn(value);
+      flat.line(self.plot.at([0.0, y]), self.plot.at([1.0, y]), 1.0, color);
+    }
+  }
+
+  /// Adds the names of plain values beside their lines.
+  ///
+  /// A name of `across` stands just right of its line, over the foot. A name of `up` ends at
+  /// the right edge, over its line. The names are lettering `height` tall in `color`. A value
+  /// past either end of its axis gets no name, as it gets no line from [`lines`](Self::lines).
+  pub fn names(
+    &self,
+    flat: &mut Flat,
+    across: &[(f32, &str)],
+    up: &[(f32, &str)],
+    height: f32,
+    color: Color,
+  ) {
+    for &(value, name) in across.iter().filter(|(value, _)| self.across.holds(*value)) {
+      let [x, y] = self.plot.at([self.across.turn(value), 0.0]);
+      flat.legend(name, [x + 4.0, y - (height + 4.0)], height, 1.0, color);
+    }
+    for &(value, name) in up.iter().filter(|(value, _)| self.up.holds(*value)) {
+      let [x, y] = self.plot.at([1.0, self.up.turn(value)]);
+      let left = x - 2.0 - stroke::width(name.chars().count(), height);
+      flat.legend(name, [left, y - (height + 3.0)], height, 1.0, color);
+    }
+  }
 }
 
 #[cfg(test)]
@@ -125,5 +165,25 @@ mod tests {
     assert_eq!(points, [[10.0, 120.0], [160.0, 70.0], [310.0, 20.0]]);
     assert_eq!(chart.spread(&[10.0]), [[10.0, 20.0]]);
     assert!(chart.spread(&[]).is_empty());
+  }
+
+  #[test]
+  fn lines_run_edge_to_edge_at_values_on_the_axes_only() {
+    let chart = Chart {
+      plot: PLOT,
+      across: Axis::log([20.0, 20000.0]),
+      up: Axis::linear([12.0, -12.0]),
+    };
+    let mut flat = Flat::default();
+    chart.lines(&mut flat, &[10.0, 200.0, 30000.0], &[-6.0, 18.0], [1.0; 4]);
+    let lines: Vec<[Point; 2]> = (flat.shapes().iter())
+      .map(|shape| match *shape {
+        crate::flat::Shape::Line { from, to, .. } => [from, to],
+        other => panic!("a line was added, not {other:?}"),
+      })
+      .collect();
+    let x = chart.at([200.0, 0.0])[0];
+    let y = chart.at([20.0, -6.0])[1];
+    assert_eq!(lines, [[[x, 120.0], [x, 20.0]], [[10.0, y], [310.0, y]]]);
   }
 }

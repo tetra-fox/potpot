@@ -89,6 +89,14 @@ impl Axis {
     };
     part.clamp(0.0, 1.0)
   }
+
+  /// Returns whether a plain value lies between the axis's two ends.
+  ///
+  /// The ends themselves are on it, and NaN is not.
+  pub(crate) fn holds(&self, plain: f32) -> bool {
+    let [from, to] = self.ends;
+    from.min(to) <= plain && plain <= from.max(to)
+  }
 }
 
 #[cfg(test)]
