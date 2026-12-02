@@ -71,6 +71,10 @@ pub struct Wired<'a, P> {
 
 impl<P> Wired<'_, P> {
   /// Sets the way a drag turns the control.
+  ///
+  /// On a control from [`Panel::control_pad`] it sets only the drag that turns `up`. It
+  /// replaces the one that keeps the drawn control to the pointer, and a drag across still
+  /// turns `across` as before.
   pub fn drag(self, drag: Drag) -> Self {
     self.panel.controls[self.control.place()].feel.drag = drag;
     self
