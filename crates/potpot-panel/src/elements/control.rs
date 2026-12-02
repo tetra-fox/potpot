@@ -28,10 +28,10 @@ impl<P> Panel<P> {
 
   /// Adds a bare control dragged both ways.
   ///
-  /// Nothing is drawn for it. A drag to the right turns `across` and a drag up the panel turns `up`, which is the
-  /// control's own parameter. Each parameter goes through its whole turn over its side of
-  /// `room`, the width and height in points of the room the drawn control moves in. So a dot
-  /// drawn where the two parameters put it in that room keeps to the pointer.
+  /// Nothing is drawn for it. A drag to the right turns `across` and a drag up the panel turns
+  /// `up`, which is the control's own parameter. Each parameter goes through its whole turn over
+  /// its side of `room`, the width and height in points of the room the drawn control moves in.
+  /// So a dot drawn where the two parameters put it in that room keeps to the pointer.
   ///
   /// A [`Drawn::spot`](crate::Drawn::spot) in a [`Panel::draw`] closure is where it is pressed.
   ///
