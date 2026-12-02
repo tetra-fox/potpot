@@ -10,7 +10,7 @@ use potpot::parts::Screen;
 use potpot::{Look, Material, Scene};
 use potpot_controls::axis::Axis;
 use potpot_controls::flat::{Dashes, Flat};
-use potpot_controls::plot::Plot;
+use potpot_controls::plot::{Chart, Plot};
 use potpot_controls::response::{self, Band, Kind};
 
 use super::shared::GRID;
@@ -23,7 +23,11 @@ const RATE: f32 = 48000.0;
 ///
 /// Its curve lies over a made-up spectrum, with a dot for each band.
 fn equalizer(flat: &mut Flat, plot: Plot) {
-  let (hertz, decibels) = (Axis::log([20.0, 20000.0]), Axis::linear([-18.0, 18.0]));
+  let chart = Chart {
+    plot,
+    across: Axis::log([20.0, 20000.0]),
+    up: Axis::linear([-18.0, 18.0]),
+  };
   let bands = [
     Band {
       kind: Kind::LowShelf,
@@ -46,40 +50,30 @@ fn equalizer(flat: &mut Flat, plot: Plot) {
   ];
 
   // what the sound might be: louder in the bass, with a few peaks, shaped by the bands
-  let spectrum: Vec<[f32; 2]> = (0..=96)
+  let levels: Vec<f32> = (0..=96)
     .map(|bin| {
       let across = f32::from(bin as u8) / 96.0;
-      let frequency = hertz.plain(across);
+      let frequency = chart.across.plain(across);
       let peaks = (across * 31.0).sin() * (across * 83.0).cos() * 5.0;
       let shaped: f32 = bands.iter().map(|band| band.gain_at(frequency, RATE)).sum();
-      plot.at([across, decibels.turn(-4.0 - across * 12.0 + peaks + shaped)])
+      -4.0 - across * 12.0 + peaks + shaped
     })
     .collect();
-  flat.area(&spectrum, plot.max[1], [0.04, 0.2, 0.24, 1.0]);
+  plot.fill(flat, &chart.spread(&levels), [0.04, 0.2, 0.24, 1.0]);
 
   // a line for each decade and for each six decibels, and then the decades' names
   let named = [(100.0, "100"), (1000.0, "1K"), (10000.0, "10K")];
-  for (frequency, _) in named {
-    let x = hertz.turn(frequency);
-    flat.line(plot.at([x, 0.0]), plot.at([x, 1.0]), 1.0, GRID);
-  }
-  for gain in [-12.0, -6.0, 0.0, 6.0, 12.0] {
-    let y = decibels.turn(gain);
-    flat.line(plot.at([0.0, y]), plot.at([1.0, y]), 1.0, GRID);
-  }
-  let ink = [0.25, 0.36, 0.4, 1.0];
-  for (frequency, name) in named {
-    let [x, y] = plot.at([hertz.turn(frequency), 0.0]);
-    flat.legend(name, [x + 4.0, y - 10.0], 6.0, 1.0, ink);
-  }
+  let decades = named.map(|(frequency, _)| frequency);
+  chart.lines(flat, &decades, &[-12.0, -6.0, 0.0, 6.0, 12.0], GRID);
+  chart.names(flat, &named, &[], 6.0, [0.25, 0.36, 0.4, 1.0]);
 
-  let curve: Vec<[f32; 2]> = response::trace(&bands, RATE, hertz, decibels, 240)
+  let curve: Vec<[f32; 2]> = response::trace(&bands, RATE, chart.across, chart.up, 240)
     .into_iter()
     .map(|point| plot.at(point))
     .collect();
   flat.curve(&curve, 2.2, [0.45, 0.95, 1.0, 1.0]);
   for band in bands {
-    let at = plot.at([hertz.turn(band.frequency), decibels.turn(band.gain)]);
+    let at = chart.at([band.frequency, band.gain]);
     flat.line(at, at, 12.0, [1.0, 0.72, 0.2, 1.0]);
     flat.line(at, at, 6.0, [0.1, 0.06, 0.01, 1.0]);
   }
@@ -89,6 +83,12 @@ fn equalizer(flat: &mut Flat, plot: Plot) {
 ///
 /// Dashed curves above and below the trace follow its height as it falls.
 fn scope(flat: &mut Flat, plot: Plot) {
+  // time across in parts of the trace, and the wave up in parts of the plot's height
+  let chart = Chart {
+    plot,
+    across: Axis::linear([0.0, 1.0]),
+    up: Axis::linear([-0.5, 0.5]),
+  };
   plot.divide(flat, 8, 4, GRID);
   // how far a wave of one reaches from the middle as the note dies away
   let height = |time: f32| 0.34 * (-time * 2.6).exp();
@@ -97,22 +97,14 @@ fn scope(flat: &mut Flat, plot: Plot) {
     gap: 4.0,
   };
   for side in [1.0, -1.0] {
-    let decay: Vec<[f32; 2]> = (0..=60)
-      .map(|step| {
-        let time = step as f32 / 60.0;
-        // the most the two waves of the trace add up to
-        plot.at([time, 0.5 + side * height(time) * 1.16])
-      })
-      .collect();
+    // the most the two waves of the trace add up to
+    let decay = chart.sampled(61, |time| side * height(time) * 1.16);
     flat.dashed(&decay, 1.2, dashes, [0.2, 0.55, 0.28, 1.0]);
   }
-  let trace: Vec<[f32; 2]> = (0..=300)
-    .map(|step| {
-      let time = step as f32 / 300.0;
-      let wave = (time * TAU * 9.0).sin() + 0.35 * (time * TAU * 27.0 + 1.0).sin();
-      plot.at([time, 0.5 + height(time) * wave])
-    })
-    .collect();
+  let trace = chart.sampled(301, |time| {
+    let wave = (time * TAU * 9.0).sin() + 0.35 * (time * TAU * 27.0 + 1.0).sin();
+    height(time) * wave
+  });
   flat.curve(&trace, 1.8, [0.4, 1.0, 0.5, 1.0]);
 }
 
@@ -141,7 +133,7 @@ fn envelope(flat: &mut Flat, plot: Plot) {
     }
   }
   curve.push(plot.at(stages[4]));
-  flat.area(&curve, plot.max[1], [0.3, 0.16, 0.03, 1.0]);
+  plot.fill(flat, &curve, [0.3, 0.16, 0.03, 1.0]);
   let dashes = Dashes {
     length: 4.0,
     gap: 3.0,
@@ -167,40 +159,32 @@ fn envelope(flat: &mut Flat, plot: Plot) {
 /// A clear amber rectangle over the range tints the lines and the spectrum's fill under it, and
 /// a dashed amber line stands at each end of the range.
 fn spectrum(flat: &mut Flat, plot: Plot) {
-  let hertz = Axis::log([20.0, 20000.0]);
-  for frequency in [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0] {
-    let x = hertz.turn(frequency);
-    flat.line(plot.at([x, 0.0]), plot.at([x, 1.0]), 1.0, GRID);
-  }
-  for row in 0..=4_u8 {
-    let y = f32::from(row) / 4.0;
-    flat.line(plot.at([0.0, y]), plot.at([1.0, y]), 1.0, GRID);
-  }
+  // the level up in parts of the plot's height
+  let chart = Chart {
+    plot,
+    across: Axis::log([20.0, 20000.0]),
+    up: Axis::linear([0.0, 1.0]),
+  };
+  let frequencies = [50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0];
+  chart.lines(flat, &frequencies, &[0.0, 0.25, 0.5, 0.75, 1.0], GRID);
 
   // what the sound might be: louder in the bass and falling away, with a few peaks
-  let heard: Vec<[f32; 2]> = (0..=96)
+  let levels: Vec<f32> = (0..=96)
     .map(|bin| {
       let across = f32::from(bin as u8) / 96.0;
       let peaks = (across * 37.0).sin() * (across * 71.0).cos() * 0.08;
-      plot.at([across, 0.72 - across * 0.45 + peaks])
+      0.72 - across * 0.45 + peaks
     })
     .collect();
-  flat.area(&heard, plot.max[1], [0.04, 0.2, 0.24, 1.0]);
+  let heard = chart.spread(&levels);
+  plot.fill(flat, &heard, [0.04, 0.2, 0.24, 1.0]);
 
-  let [low, high] = [300.0, 3000.0].map(|frequency| hertz.turn(frequency));
-  flat.rect(
-    plot.at([low, 1.0]),
-    plot.at([high, 0.0]),
-    [1.0, 0.62, 0.12, 0.14],
-  );
   let dashes = Dashes {
     length: 4.0,
     gap: 3.0,
   };
-  for x in [low, high] {
-    let line = [plot.at([x, 0.0]), plot.at([x, 1.0])];
-    flat.dashed(&line, 1.0, dashes, [0.8, 0.53, 0.11, 1.0]);
-  }
+  let (tint, edge) = ([1.0, 0.62, 0.12, 0.14], [0.8, 0.53, 0.11, 1.0]);
+  chart.range(flat, [300.0, 3000.0], tint, dashes, edge);
   flat.curve(&heard, 1.5, [0.45, 0.95, 1.0, 1.0]);
 }
 
