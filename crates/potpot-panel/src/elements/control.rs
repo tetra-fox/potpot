@@ -26,9 +26,9 @@ impl<P> Panel<P> {
     }
   }
 
-  /// Adds a control dragged both ways, with nothing drawn for it.
+  /// Adds a bare control dragged both ways.
   ///
-  /// A drag to the right turns `across` and a drag up the panel turns `up`, which is the
+  /// Nothing is drawn for it. A drag to the right turns `across` and a drag up the panel turns `up`, which is the
   /// control's own parameter. Each parameter goes through its whole turn over its side of
   /// `room`, the width and height in points of the room the drawn control moves in. So a dot
   /// drawn where the two parameters put it in that room keeps to the pointer.
