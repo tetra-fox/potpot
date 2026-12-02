@@ -153,6 +153,14 @@ impl Chart {
   /// `range` in either order. Over it a line in `edge`, dashed as `dashes` says, runs from the
   /// foot to the top at each value. A value past either end of the axis gets no line, as it
   /// gets none from [`lines`](Self::lines), and the tint stops at that end.
+  ///
+  /// # Panics
+  ///
+  /// Panics if a value of `range` is on the axis and the length of a dash of `dashes` is not
+  /// a finite number of at least zero.
+  ///
+  /// Panics if a value of `range` is on the axis and the gap of `dashes` is not a finite
+  /// number above zero.
   pub fn range(&self, flat: &mut Flat, range: [f32; 2], tint: Color, dashes: Dashes, edge: Color) {
     let [from, to] = range.map(|value| self.across.turn(value));
     let (left, right) = (from.min(to), from.max(to));
