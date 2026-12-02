@@ -1,6 +1,7 @@
 //! Screens set in a bezel.
 
 use glam::{Vec2, Vec3};
+use potpot_controls::plot::Plot;
 
 use super::outline::{Outline, band};
 use crate::mesh::Mesh;
@@ -57,6 +58,19 @@ impl Screen {
     let face = self.outline();
     let cut = self.height.min(self.border) * 0.3;
     band(face.grown(self.border), face, self.height, [cut; 2])
+  }
+
+  /// Returns the part of the face a picture is drawn in.
+  ///
+  /// The face's middle is at `middle` on the panel, and the [`Plot`] is `inset` points in from
+  /// its edges.
+  pub fn plot(&self, middle: impl Into<Vec2>, inset: f32) -> Plot {
+    let middle = middle.into();
+    let half = Vec2::new(self.width, self.length) / 2.0 - Vec2::splat(inset);
+    Plot {
+      min: (middle - half).to_array(),
+      max: (middle + half).to_array(),
+    }
   }
 
   /// Returns the light a lit screen throws on what is around it.

@@ -26,11 +26,12 @@ use std::time::Duration;
 use potpot::glam::{Mat4, Vec2, Vec3};
 use potpot::parts::{self, Knob, Meter, Screen};
 use potpot::{Light, Material, Object};
-use potpot_panel::{Frame, Lit, Panel, Parameter, Plot, Style};
+use potpot_panel::{Frame, Lit, Panel, Parameter, Style};
 use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
 use potpot_window::controls::interaction::{Dial, Drag, Target};
 use potpot_window::controls::layout;
+use potpot_window::controls::plot::Plot;
 use potpot_window::{Feed, Param};
 
 use crate::shared::{GRID, LABELS, Noise};
@@ -109,12 +110,12 @@ const CAPTION_Y: f32 = 294.0;
 
 /// Returns the place of the curve's picture on its screen.
 fn curve_plot() -> Plot {
-  Plot::of(&Screen::new(CURVE_GLASS.x, CURVE_GLASS.y), CURVE, INSET)
+  Screen::new(CURVE_GLASS.x, CURVE_GLASS.y).plot(CURVE, INSET)
 }
 
 /// Returns the place of the wide screen's picture.
 fn past_plot() -> Plot {
-  Plot::of(&Screen::new(PAST_GLASS.x, PAST_GLASS.y), PAST_SCREEN, INSET)
+  Screen::new(PAST_GLASS.x, PAST_GLASS.y).plot(PAST_SCREEN, INSET)
 }
 
 /// Returns how many decibels a compressor takes off a level.
@@ -292,7 +293,7 @@ fn past_level(levels: &[f32]) -> Flat {
   let edge: Vec<[f32; 2]> = (levels.iter().enumerate())
     .map(|(block, level)| plot.at([block as f32 / last, LEVELS.turn(*level)]))
     .collect();
-  flat.area(&edge, plot.max.y, LOUD);
+  flat.area(&edge, plot.max[1], LOUD);
   flat.curve(&edge, 1.2, LOUD_EDGE);
   flat
 }
@@ -318,7 +319,7 @@ fn past_reduction((reductions, threshold): &(Vec<f32>, f32)) -> Flat {
     TRACE,
   );
   let [x, y] = plot.at([1.0, *threshold]);
-  let top = if y + 12.0 < plot.max.y {
+  let top = if y + 12.0 < plot.max[1] {
     y + 4.0
   } else {
     y - 10.0

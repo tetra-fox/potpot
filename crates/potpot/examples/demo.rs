@@ -27,7 +27,7 @@ use potpot::parts::{
   self, Button, Fader, Knob, LedRing, LedStops, Pad, PushSwitch, Screen, Selector, Stepper, Vu,
 };
 use potpot::{Light, Material, Mesh, Object};
-use potpot_panel::{Frame, Glow, Lit, Panel, Parameter, Plot};
+use potpot_panel::{Frame, Glow, Lit, Panel, Parameter};
 use potpot_window::controls::flat::Flat;
 use potpot_window::controls::interaction::{Dial, Push};
 use potpot_window::{Feed, Param};
@@ -258,7 +258,7 @@ fn hue(turn: f32) -> Vec3 {
 /// The wave's samples run from minus one to one, across the scope from the left.
 fn traced(wave: &[f32]) -> Flat {
   let scope = Screen::new(SCOPE_SIZE.x, SCOPE_SIZE.y);
-  let plot = Plot::of(&scope, SCOPE, 8.0);
+  let plot = scope.plot(SCOPE, 8.0);
   let mut flat = Flat::default();
   plot.divide(&mut flat, 8, 4, GRID);
   let last = (wave.len() - 1) as f32;

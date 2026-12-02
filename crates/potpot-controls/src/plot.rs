@@ -1,9 +1,7 @@
 //! The part of a screen its picture is drawn in.
 
-use potpot::glam::Vec2;
-use potpot::parts::Screen;
-use potpot_window::controls::Point;
-use potpot_window::controls::flat::{Color, Flat};
+use crate::Point;
+use crate::flat::{Color, Flat};
 
 /// The part of a screen its picture is drawn in.
 ///
@@ -12,35 +10,23 @@ use potpot_window::controls::flat::{Color, Flat};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plot {
   /// The top left corner, in the panel's points.
-  pub min: Vec2,
+  pub min: Point,
   /// The bottom right corner, in the panel's points.
-  pub max: Vec2,
+  pub max: Point,
 }
 
 impl Plot {
-  /// Creates the plot of a screen whose middle is at `middle`.
-  ///
-  /// It is `inset` points in from the edges of the screen's face.
-  pub fn of(screen: &Screen, middle: impl Into<Vec2>, inset: f32) -> Self {
-    let middle = middle.into();
-    let half = Vec2::new(screen.width, screen.length) / 2.0 - Vec2::splat(inset);
-    Self {
-      min: middle - half,
-      max: middle + half,
-    }
-  }
-
   /// Returns the plot's width and height in points.
-  pub fn size(&self) -> Vec2 {
-    self.max - self.min
+  pub fn size(&self) -> Point {
+    [self.max[0] - self.min[0], self.max[1] - self.min[1]]
   }
 
   /// Returns the point of the panel at a place in the plot.
   ///
   /// The place is a part of the way across the plot and a part of the way up it.
   pub fn at(&self, [across, up]: [f32; 2]) -> Point {
-    let size = self.size();
-    [self.min.x + across * size.x, self.max.y - up * size.y]
+    let [width, height] = self.size();
+    [self.min[0] + across * width, self.max[1] - up * height]
   }
 
   /// Adds lines that divide the plot into columns and rows.

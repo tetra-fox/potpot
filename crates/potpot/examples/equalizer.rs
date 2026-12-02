@@ -33,12 +33,13 @@ use std::time::Duration;
 use potpot::glam::{Mat4, Vec2, Vec3};
 use potpot::parts::{self, Button, Fader, Knob, Meter, Screen};
 use potpot::{Light, Material, Mesh};
-use potpot_panel::{ControlId, Frame, Glow, Lit, Panel, Parameter, Plot};
+use potpot_panel::{ControlId, Frame, Glow, Lit, Panel, Parameter};
 use potpot_window::controls::Point;
 use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
 use potpot_window::controls::interaction::{Dial, Push, Target};
 use potpot_window::controls::layout::{self, Pack};
+use potpot_window::controls::plot::Plot;
 use potpot_window::controls::response::{self, Band, Kind};
 use potpot_window::controls::stroke;
 use potpot_window::{Feed, Param};
@@ -156,7 +157,7 @@ const SPECTRUM: Color = [0.04, 0.2, 0.24, 1.0];
 
 /// Returns the picture's place on the screen.
 fn plot() -> Plot {
-  Plot::of(&Screen::new(GLASS.x, GLASS.y), SCREEN, INSET)
+  Screen::new(GLASS.x, GLASS.y).plot(SCREEN, INSET)
 }
 
 /// Where a band's parts are across the panel.
@@ -314,7 +315,7 @@ fn spectrum(bins: &[f32]) -> Flat {
   let edge: Vec<[f32; 2]> = (bins.iter().enumerate())
     .map(|(bin, loud)| plot.at([bin_place(bin), LOUDNESS.turn(*loud)]))
     .collect();
-  flat.area(&edge, plot.max.y, SPECTRUM);
+  flat.area(&edge, plot.max[1], SPECTRUM);
   flat
 }
 
@@ -388,7 +389,7 @@ fn curve(stands: &[Stand; BANDS.len()], held: Option<usize>) -> Flat {
     // at the top right, or over the names of the frequencies at the foot while the curve is
     // up where the top one would be
     let crossed = (points.iter()).any(|point| point[0] > left - 6.0 && point[1] < y + 22.0);
-    let top = if crossed { plot.max.y - 30.0 } else { y + 6.0 };
+    let top = if crossed { plot.max[1] - 30.0 } else { y + 6.0 };
     flat.legend(&written, [left, top], 7.0, 1.2, [red, green, blue, 1.0]);
   }
   for (band, stand) in stands.iter().enumerate() {

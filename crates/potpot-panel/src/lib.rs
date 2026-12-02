@@ -41,7 +41,6 @@ mod face;
 mod frame;
 #[cfg(feature = "nice-plug")]
 pub mod nice_plug;
-mod plot;
 #[cfg(test)]
 mod tests;
 
@@ -63,7 +62,6 @@ pub use crate::elements::{Glow, Wired};
 use crate::face::Element;
 pub use crate::face::{Face, Lit};
 pub use crate::frame::Frame;
-pub use crate::plot::Plot;
 // what a panel is made of, so that a caller builds on the same versions
 pub use potpot;
 pub use potpot_window as window;

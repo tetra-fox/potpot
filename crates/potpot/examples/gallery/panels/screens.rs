@@ -10,8 +10,8 @@ use potpot::parts::Screen;
 use potpot::{Look, Material, Scene};
 use potpot_controls::axis::Axis;
 use potpot_controls::flat::{Dashes, Flat};
+use potpot_controls::plot::Plot;
 use potpot_controls::response::{self, Band, Kind};
-use potpot_panel::Plot;
 
 use super::shared::GRID;
 use super::{BLACK, Catalog, dim, glass, on_panel_point};
@@ -55,7 +55,7 @@ fn equalizer(flat: &mut Flat, plot: Plot) {
       plot.at([across, decibels.turn(-4.0 - across * 12.0 + peaks + shaped)])
     })
     .collect();
-  flat.area(&spectrum, plot.max.y, [0.04, 0.2, 0.24, 1.0]);
+  flat.area(&spectrum, plot.max[1], [0.04, 0.2, 0.24, 1.0]);
 
   // a line for each decade and for each six decibels, and then the decades' names
   let named = [(100.0, "100"), (1000.0, "1K"), (10000.0, "10K")];
@@ -141,7 +141,7 @@ fn envelope(flat: &mut Flat, plot: Plot) {
     }
   }
   curve.push(plot.at(stages[4]));
-  flat.area(&curve, plot.max.y, [0.3, 0.16, 0.03, 1.0]);
+  flat.area(&curve, plot.max[1], [0.3, 0.16, 0.03, 1.0]);
   let dashes = Dashes {
     length: 4.0,
     gap: 3.0,
@@ -185,7 +185,7 @@ fn spectrum(flat: &mut Flat, plot: Plot) {
       plot.at([across, 0.72 - across * 0.45 + peaks])
     })
     .collect();
-  flat.area(&heard, plot.max.y, [0.04, 0.2, 0.24, 1.0]);
+  flat.area(&heard, plot.max[1], [0.04, 0.2, 0.24, 1.0]);
 
   let [low, high] = [300.0, 3000.0].map(|frequency| hertz.turn(frequency));
   flat.rect(
@@ -227,7 +227,7 @@ pub(super) fn screens(look: Look) -> Scene {
     build.put(screen.face(), on_panel, glass());
     build.put(screen.bezel(), on_panel, Material::glossy(BLACK));
     let mut flat = Flat::default();
-    picture(&mut flat, Plot::of(&screen, on_panel_point(middle), 10.0));
+    picture(&mut flat, screen.plot(on_panel_point(middle), 10.0));
     build.objects[face].picture = vec![Arc::new(flat)];
     build
       .lamps

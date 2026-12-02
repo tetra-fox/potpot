@@ -43,11 +43,12 @@ use std::time::Duration;
 use potpot::glam::{Mat4, Vec2, Vec3};
 use potpot::parts::{self, Button, Fader, Keybed, Knob, Pad, Screen};
 use potpot::{Light, Material, Mesh};
-use potpot_panel::{ControlId, Frame, Glow, Lit, Panel, Parameter, Plot, ScreenId};
+use potpot_panel::{ControlId, Frame, Glow, Lit, Panel, Parameter, ScreenId};
 use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
 use potpot_window::controls::interaction::{Dial, Drag, Push, Target};
 use potpot_window::controls::layout;
+use potpot_window::controls::plot::Plot;
 use potpot_window::controls::response::{Band, Kind};
 use potpot_window::{Feed, Heard, Notes, Param, Played};
 
@@ -178,7 +179,7 @@ fn screen(width: f32) -> Screen {
 
 /// Returns the place of the picture of one of the screens.
 fn plot((x, width): (f32, f32)) -> Plot {
-  Plot::of(&screen(width), Vec2::new(x, SCREEN_Y), INSET)
+  screen(width).plot([x, SCREEN_Y], INSET)
 }
 
 /// Returns the width of a stage of the envelope at its longest.
@@ -186,7 +187,7 @@ fn plot((x, width): (f32, f32)) -> Plot {
 /// The attack, the decay and the release each take up to a quarter of the picture, and the time
 /// the note is held takes a quarter.
 fn stage() -> f32 {
-  plot(ENVELOPE).size().x / 4.0
+  plot(ENVELOPE).size()[0] / 4.0
 }
 
 /// Returns the wave a value of its parameter picks.
@@ -388,7 +389,7 @@ fn response(&[cutoff, resonance]: &[f32; 2]) -> Flat {
     points.push(plot.at([across, DECIBELS.turn(gain)]));
     before = Some((across, gain));
   }
-  flat.area(&points, plot.max.y, [0.03, 0.14, 0.17, 1.0]);
+  flat.area(&points, plot.max[1], [0.03, 0.14, 0.17, 1.0]);
   flat.curve(&points, 2.0, CYAN);
   flat
 }
@@ -464,7 +465,7 @@ fn envelope(&(stages, held): &([f32; 4], Option<usize>)) -> Flat {
     }
   }
   curve.push(plot.at(corners[4]));
-  flat.area(&curve, plot.max.y, [0.22, 0.12, 0.02, 1.0]);
+  flat.area(&curve, plot.max[1], [0.22, 0.12, 0.02, 1.0]);
   flat.curve(&curve, 2.0, AMBER);
   for (dot, at) in dots(stages).into_iter().enumerate() {
     shared::dot(
@@ -699,7 +700,7 @@ fn add_dots(
     turn: 1.0 / stage(),
   };
   let attack_dot = panel.control(params.attack).drag(across).id();
-  let room = [stage(), plot(ENVELOPE).size().y];
+  let room = [stage(), plot(ENVELOPE).size()[1]];
   let decay_dot = (panel.control_pad(params.decay, params.sustain, room)).id();
   let release_dot = panel.control(params.release).drag(across).id();
   let dots_of = [attack_dot, decay_dot, release_dot];
