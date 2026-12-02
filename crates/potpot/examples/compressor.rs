@@ -26,10 +26,10 @@ use std::time::Duration;
 use potpot::glam::{Mat4, Vec2, Vec3};
 use potpot::parts::{self, Knob, Meter, Screen};
 use potpot::{Light, Material, Object};
-use potpot_panel::{Frame, Lit, Panel, Parameter, Style};
+use potpot_panel::{Dot, Frame, Lit, Panel, Parameter, Style};
 use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
-use potpot_window::controls::interaction::{Dial, Drag, Target};
+use potpot_window::controls::interaction::{Dial, Drag};
 use potpot_window::controls::layout;
 use potpot_window::controls::plot::{Chart, Plot};
 use potpot_window::{Feed, Param};
@@ -275,14 +275,11 @@ fn curve_grid() -> Flat {
 }
 
 /// Returns the curve of the level out over the level in.
-///
-/// The dot is on its bend. `held` is whether the dot is held down.
-fn curve(shape: Shape, held: bool) -> Flat {
+fn curve(shape: Shape) -> Flat {
   let mut flat = Flat::default();
   // straight to the bend and straight on from it
   let levels = [QUIETEST, shape.threshold, 0.0];
   flat.curve(&levels.map(|level| shape.on_curve(level)), 2.2, TRACE);
-  shared::dot(&mut flat, shape.bend(), DOT_REACH, AMBER, held);
   flat
 }
 
@@ -418,16 +415,17 @@ fn panel(values: &Arc<[AtomicU32]>, dials: [Dial; 5], feed: Feed) -> (Panel<Para
     .drag(bend_drag())
     .wheel(params.ratio)
     .id();
-  // the dot lies flat on the screen, so it is found by its place
-  panel.draw(move |frame, drawn| {
-    let at = Shape::of(frame, params).bend();
-    drawn.spot(at, DOT_REACH, Target::Control(bend.place()));
-  });
 
   // each layer is made again only when what it shows is new
   panel.layer(curve_screen, |_| (), |()| curve_grid());
-  let bent = move |frame: &Frame<'_>| (Shape::of(frame, params), frame.held(bend));
-  panel.layer(curve_screen, bent, |&(shape, held)| curve(shape, held));
+  let shape = move |frame: &Frame<'_>| Shape::of(frame, params);
+  panel.layer(curve_screen, shape, |&shape| curve(shape));
+  panel.dot(curve_screen, bend, move |frame| Dot {
+    at: Shape::of(frame, params).bend(),
+    reach: DOT_REACH,
+    color: AMBER,
+    filled: frame.held(bend),
+  });
   let at = move |frame: &Frame<'_>| Shape::of(frame, params).on_curve(frame.feed()[IN]);
   panel.layer(curve_screen, at, |at| riding(*at));
   let levels = |frame: &Frame<'_>| frame.feed()[PAST..PAST + BLOCKS].to_vec();
