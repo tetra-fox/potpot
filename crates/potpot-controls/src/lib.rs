@@ -48,7 +48,8 @@
 //!
 //! - [`axis`] lays plain values along a line, evenly or by ratio, for a parameter and for a
 //!   drawing of it alike.
-//! - [`plot`] holds the part of a screen a picture is drawn in.
+//! - [`plot`] holds the part of a screen a picture is drawn in, and charts that place plain
+//!   values in it along two axes.
 //! - [`response`] gives the gain of an equalizer's bands over frequency.
 //! - [`spectrum`] gathers the bins of a spectrum into the bands a display draws.
 //!

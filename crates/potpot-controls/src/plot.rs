@@ -1,6 +1,7 @@
-//! The part of a screen its picture is drawn in.
+//! Pictures on a screen, placed by part or by plain value.
 
 use crate::Point;
+use crate::axis::Axis;
 use crate::flat::{Color, Flat};
 
 /// The part of a screen its picture is drawn in.
@@ -41,5 +42,81 @@ impl Plot {
       let y = f32::from(row) / f32::from(up);
       flat.line(self.at([0.0, y]), self.at([1.0, y]), 1.0, color);
     }
+  }
+
+  /// Adds the region under a line through `points`, down to the plot's foot.
+  pub fn fill(&self, flat: &mut Flat, points: &[Point], color: Color) {
+    flat.area(points, self.max[1], color);
+  }
+}
+
+/// A plot with an [`Axis`] across it and one up it.
+///
+/// A place in it is a pair of plain values, such as a frequency in hertz and a gain in
+/// decibels, and each axis lays its value along the plot's width or height.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Chart {
+  /// The part of the screen the chart is drawn in.
+  pub plot: Plot,
+  /// The axis the first value of a place lies along, from the left edge to the right.
+  pub across: Axis,
+  /// The axis the second value of a place lies along, from the foot to the top.
+  pub up: Axis,
+}
+
+impl Chart {
+  /// Returns the point of the panel at a pair of plain values.
+  ///
+  /// A value past either end of its axis lands on that end's edge.
+  pub fn at(&self, [across, up]: [f32; 2]) -> Point {
+    self.plot.at([self.across.turn(across), self.up.turn(up)])
+  }
+
+  /// Returns the points of a run of values spread evenly across the chart.
+  ///
+  /// The first value is at the left edge and the last at the right, each as high as
+  /// [`up`](Self::up) puts it. A single value is at the left edge.
+  pub fn spread(&self, values: &[f32]) -> Vec<Point> {
+    let last = values.len().saturating_sub(1).max(1) as f32;
+    (values.iter().enumerate())
+      .map(|(place, value)| self.plot.at([place as f32 / last, self.up.turn(*value)]))
+      .collect()
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  const PLOT: Plot = Plot {
+    min: [10.0, 20.0],
+    max: [310.0, 120.0],
+  };
+
+  #[test]
+  fn a_log_axis_puts_its_ends_on_the_corners_and_a_decade_in_a_third() {
+    let chart = Chart {
+      plot: PLOT,
+      across: Axis::log([20.0, 20000.0]),
+      up: Axis::linear([-12.0, 12.0]),
+    };
+    assert_eq!(chart.at([20.0, -12.0]), [10.0, 120.0]);
+    assert_eq!(chart.at([20000.0, 12.0]), [310.0, 20.0]);
+    let [x, y] = chart.at([200.0, 0.0]);
+    assert!((x - 110.0).abs() < 1e-3, "{x}");
+    assert!((y - 70.0).abs() < 1e-3, "{y}");
+  }
+
+  #[test]
+  fn spread_values_run_edge_to_edge_and_one_sits_on_the_left() {
+    let chart = Chart {
+      plot: PLOT,
+      across: Axis::linear([0.0, 1.0]),
+      up: Axis::linear([0.0, 10.0]),
+    };
+    let points = chart.spread(&[0.0, 5.0, 10.0]);
+    assert_eq!(points, [[10.0, 120.0], [160.0, 70.0], [310.0, 20.0]]);
+    assert_eq!(chart.spread(&[10.0]), [[10.0, 20.0]]);
+    assert!(chart.spread(&[]).is_empty());
   }
 }
