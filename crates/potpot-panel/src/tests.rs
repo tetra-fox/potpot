@@ -2,12 +2,12 @@ use std::sync::Arc;
 
 use potpot::glam::Vec2;
 use potpot::parts::{Fader, Keybed, Knob, Meter, Screen};
-use potpot_window::controls::flat::Flat;
+use potpot_window::controls::flat::{Flat, Shape};
 use potpot_window::controls::interaction::{Control, Dial, Drag, Interaction, Target};
 use potpot_window::{Param, Pressed, Settings};
 
 use crate::frame::Frame;
-use crate::{ControlId, Face, Panel, Parameter};
+use crate::{ControlId, Dot, Face, Panel, Parameter};
 
 const KNOBS: [[f32; 2]; 2] = [[70.0, 55.0], [170.0, 55.0]];
 
@@ -234,4 +234,36 @@ fn a_press_on_a_keybed_plays_the_key_seen_there() {
   assert_eq!(seen(Vec2::new(15.0, 19.0)), key(62, 124));
   let left = Vec2::from(KNOBS[0]);
   assert_eq!(picked(&face, left), Some(Target::Control(knob.place())));
+}
+
+#[test]
+fn a_dot_is_picked_where_its_ring_is_drawn() {
+  let (mut panel, [first, _], _) = panel_of_two_knobs();
+  let screen = panel.screen(Screen::new(220.0, 40.0), [120.0, 120.0]);
+  let bend = panel.control(first).id();
+  let dot_at = move |value: f32| [20.0 + 200.0 * value, 120.0];
+  panel.dot(screen, bend, move |frame| Dot {
+    at: dot_at(frame.value(first)),
+    reach: 6.0,
+    color: [1.0; 4],
+    filled: frame.held(bend),
+  });
+  let (mut face, interaction) = wired(panel);
+  let target = Some(Target::Control(bend.place()));
+  let ring = |face: &Face| {
+    let mut pictures = (face.shown().scene.objects.iter()).map(|object| &object.picture);
+    let picture = pictures.find(|picture| !picture.is_empty());
+    match picture.expect("the screen has a picture")[0].shapes()[0] {
+      Shape::Line { from, .. } => from,
+      shape => panic!("the dot is drawn as a line, not {shape:?}"),
+    }
+  };
+
+  lay_out(&mut face, &interaction, &[0.25, 0.5]);
+  assert_eq!(ring(&face), dot_at(0.25));
+  assert_eq!(picked(&face, dot_at(0.25).into()), target);
+  lay_out(&mut face, &interaction, &[0.75, 0.5]);
+  assert_eq!(ring(&face), dot_at(0.75));
+  assert_eq!(picked(&face, dot_at(0.75).into()), target);
+  assert_ne!(picked(&face, dot_at(0.25).into()), target);
 }

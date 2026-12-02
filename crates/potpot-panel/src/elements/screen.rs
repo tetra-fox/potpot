@@ -60,24 +60,12 @@ impl<P> Panel<P> {
     &mut self,
     screen: ScreenId,
     mut source: impl FnMut(&Frame<'_>) -> S + Send + 'static,
-    mut draw: impl FnMut(&S) -> Flat + Send + 'static,
+    draw: impl FnMut(&S) -> Flat + Send + 'static,
   ) where
     S: PartialEq + Send + 'static,
   {
-    // the source last drawn and its layer. a frame with the same source hands the renderer the
-    // same layer, which it draws nothing of
-    let mut drawn: Option<(S, Arc<Flat>)> = None;
-    let layer: Layer = Box::new(move |frame| {
-      let source = source(frame);
-      match &drawn {
-        Some((last, layer)) if *last == source => Arc::clone(layer),
-        _ => {
-          let layer = Arc::new(draw(&source));
-          drawn = Some((source, Arc::clone(&layer)));
-          layer
-        }
-      }
-    });
+    let mut drawn = cached(draw);
+    let layer: Layer = Box::new(move |frame, _| drawn(source(frame)));
     self.mounted(screen).layers.push(layer);
   }
 
@@ -98,11 +86,28 @@ impl<P> Panel<P> {
   }
 
   /// Returns one of this panel's screens.
-  fn mounted(&mut self, screen: ScreenId) -> &mut Mounted {
+  pub(super) fn mounted(&mut self, screen: ScreenId) -> &mut Mounted {
     assert!(
       screen.0 < self.screens.len(),
       "the screen is one of this panel's"
     );
     &mut self.screens[screen.0]
+  }
+}
+
+/// Returns a layer drawn by `draw` from a source.
+///
+/// It is drawn again only when the source differs from the one it was last drawn from.
+pub(super) fn cached<S: PartialEq>(mut draw: impl FnMut(&S) -> Flat) -> impl FnMut(S) -> Arc<Flat> {
+  // the source last drawn and its layer. a frame with the same source hands the renderer the
+  // same layer, which it draws nothing of
+  let mut drawn: Option<(S, Arc<Flat>)> = None;
+  move |source| match &drawn {
+    Some((last, layer)) if *last == source => Arc::clone(layer),
+    _ => {
+      let layer = Arc::new(draw(&source));
+      drawn = Some((source, Arc::clone(&layer)));
+      layer
+    }
   }
 }

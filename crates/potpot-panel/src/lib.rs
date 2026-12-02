@@ -11,6 +11,7 @@
 //! [`Settings::pages`], and [`Panel::page`] chooses the page that parts land on.
 //!
 //! [`Panel::screen`] adds a screen, whose picture [`Panel::layer`] draws in layers.
+//! [`Panel::dot`] adds a [`Dot`] over the picture that a press drags.
 //! [`Panel::control`] and [`Panel::control_pad`] add a control with nothing drawn for it, and
 //! [`Panel::draw`] adds the caller's own drawing to each [`Frame`].
 //!
@@ -58,7 +59,7 @@ use potpot_window::{Opened, Opening, Param, Settings, baseview};
 
 pub use crate::drawn::Drawn;
 use crate::elements::{Bed, Mounted};
-pub use crate::elements::{Glow, Wired};
+pub use crate::elements::{Dot, Glow, Wired};
 use crate::face::Element;
 pub use crate::face::{Face, Lit};
 pub use crate::frame::Frame;

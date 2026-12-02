@@ -19,7 +19,9 @@ use crate::frame::Frame;
 pub(crate) type Element = Box<dyn FnMut(&Frame<'_>, &mut Drawn) + Send>;
 
 /// A layer of a screen's picture, as a frame has it.
-pub(crate) type Layer = Box<dyn FnMut(&Frame<'_>) -> Arc<Flat> + Send>;
+///
+/// It adds the spots a press on what it draws is on.
+pub(crate) type Layer = Box<dyn FnMut(&Frame<'_>, &mut Vec<Spot>) -> Arc<Flat> + Send>;
 
 /// A screen's face and the layers of its picture.
 pub(crate) struct Screen {
@@ -96,7 +98,9 @@ impl Page {
       element(frame, &mut drawn);
     }
     for screen in &mut self.screens {
-      let picture = screen.layers.iter_mut().map(|layer| layer(frame)).collect();
+      let picture = (screen.layers.iter_mut())
+        .map(|layer| layer(frame, &mut drawn.spots))
+        .collect();
       drawn.objects[screen.face].picture = picture;
     }
     self.scene.objects = drawn.objects;
