@@ -7,7 +7,9 @@ use potpot_window::controls::interaction::{Control, Drag, Readout};
 use crate::{ControlId, Panel, Parameter};
 
 impl<P> Panel<P> {
-  /// Adds a control that turns a parameter, with nothing drawn for it.
+  /// Adds a control with nothing drawn for it.
+  ///
+  /// It turns `parameter`.
   ///
   /// A [`Drawn::spot`](crate::Drawn::spot) in a [`Panel::draw`] closure is where it is pressed.
   ///

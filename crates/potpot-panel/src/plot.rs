@@ -43,9 +43,9 @@ impl Plot {
     [self.min.x + across * size.x, self.max.y - up * size.y]
   }
 
-  /// Adds lines of `color` that divide the plot into columns and rows.
+  /// Adds lines that divide the plot into columns and rows.
   ///
-  /// There are `across` columns and `up` rows.
+  /// The lines are `color`. There are `across` columns and `up` rows.
   pub fn divide(&self, flat: &mut Flat, across: u8, up: u8, color: Color) {
     for column in 0..=across {
       let x = f32::from(column) / f32::from(across);

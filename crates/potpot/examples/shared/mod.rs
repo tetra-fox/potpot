@@ -348,14 +348,18 @@ pub fn params(dials: Vec<Dial>) -> (Vec<Param>, Arc<[AtomicU32]>) {
   (params, values)
 }
 
-/// Returns where each of `dials` stands at first, for parameters that [`param`] makes.
+/// Returns where each of `dials` stands at first.
+///
+/// The values are for parameters that [`param`] makes.
 pub fn values(dials: &[Dial]) -> Arc<[AtomicU32]> {
   (dials.iter())
     .map(|dial| AtomicU32::new(dial.default.to_bits()))
     .collect()
 }
 
-/// Returns a parameter that stands where `values` has it at the place `parameter`.
+/// Returns a parameter that `values` holds the value of.
+///
+/// It stands where `values` has it at the place `parameter`.
 ///
 /// No host has it: it stands where the panel last set it.
 pub fn param(values: &Arc<[AtomicU32]>, parameter: usize, dial: Dial) -> Param {

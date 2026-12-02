@@ -48,7 +48,9 @@ pub struct Face {
 }
 
 impl Face {
-  /// Creates the face of a scene of the fixed objects and lamps alone.
+  /// Creates the face of a scene.
+  ///
+  /// The scene holds the fixed objects and lamps alone.
   ///
   /// `targets` has an entry for each of those objects.
   pub(crate) fn new(

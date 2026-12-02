@@ -15,7 +15,9 @@ pub(crate) struct Mounted {
   screen: Screen,
   /// The screen's middle on the panel.
   at: Vec2,
-  /// The place of the screen's face among the panel's fixed objects, after its plate.
+  /// The place of the screen's face.
+  ///
+  /// It is among the panel's fixed objects, not counting the plate.
   pub(crate) face: usize,
   /// The layers of its picture, the first at the bottom.
   pub(crate) layers: Vec<Layer>,
@@ -74,7 +76,9 @@ impl<P> Panel<P> {
     self.mounted(screen).layers.push(layer);
   }
 
-  /// Adds the light a screen's picture throws on the panel around it.
+  /// Adds the light a screen's picture throws.
+  ///
+  /// It falls on the panel around the screen.
   ///
   /// The light is `color` at `level`, from zero to one.
   ///

@@ -11,7 +11,9 @@ use crate::{ControlId, Face, Panel, Parameter};
 
 const KNOBS: [[f32; 2]; 2] = [[70.0, 55.0], [170.0, 55.0]];
 
-/// Returns a panel of two knobs with readouts, their parameters and their controls.
+/// Returns a panel of two knobs with readouts.
+///
+/// Its parameters and controls come with it.
 fn panel_of_two_knobs() -> (Panel<Param>, [Parameter; 2], [ControlId; 2]) {
   let mut panel = Panel::new("two knobs", [240.0, 150.0]);
   let knob = Knob::chicken_head(22.0, 18.0);

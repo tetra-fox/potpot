@@ -46,10 +46,10 @@ impl<P> Panel<P> {
     self.fixed.screws(size, inset, radius);
   }
 
-  /// Adds drawing of the caller's own, done again for each frame.
+  /// Adds the caller's own drawing.
   ///
-  /// `draw` adds to the [`Drawn`] what the [`Frame`] has it show. Its objects, lamps and spots
-  /// come after those of the parts added before it.
+  /// It is done again for each frame. `draw` adds to the [`Drawn`] what the [`Frame`] has it
+  /// show. Its objects, lamps and spots come after those of the parts added before it.
   pub fn draw(&mut self, draw: impl FnMut(&Frame<'_>, &mut Drawn) + Send + 'static) {
     self.elements.push(Box::new(draw));
   }

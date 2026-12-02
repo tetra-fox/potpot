@@ -16,9 +16,9 @@ pub struct Frame<'a> {
   pub(crate) readings: &'a [Reading],
   /// The value being typed, if there is one.
   pub(crate) edit: Option<&'a Edit>,
-  /// The number in each slot of the [`Feed`](potpot_window::Feed).
+  /// The numbers in each [`Feed`](potpot_window::Feed) slot.
   pub(crate) feed: &'a [f32],
-  /// The place of the control held down by the left button, if any.
+  /// The place of the control the left button holds down.
   pub(crate) held: Option<usize>,
 }
 
@@ -32,7 +32,9 @@ impl<'a> Frame<'a> {
     self.values[parameter.place()]
   }
 
-  /// Returns the number in each slot of the feed, in the order of the slots.
+  /// Returns the numbers in the feed's slots.
+  ///
+  /// They are in the order of the slots.
   pub fn feed(&self) -> &'a [f32] {
     self.feed
   }

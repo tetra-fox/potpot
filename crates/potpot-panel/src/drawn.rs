@@ -18,7 +18,9 @@ pub struct Drawn {
   /// What a press on each of the objects is on.
   pub(crate) targets: Vec<Option<Target>>,
   pub(crate) lamps: Vec<Lamp>,
-  /// The round places a press is on, whatever object is seen there.
+  /// The round places a press is on.
+  ///
+  /// A press on one is on its target whatever object is seen there.
   pub(crate) spots: Vec<Spot>,
   /// The flat shapes the window draws over the scene's picture.
   pub(crate) flat: Flat,
@@ -42,7 +44,9 @@ impl Drawn {
     self.targets.resize(self.objects.len(), None);
   }
 
-  /// Adds a round place that a press is on, `reach` points out from `at`.
+  /// Adds a round place that a press is on.
+  ///
+  /// It reaches `reach` points out from `at`.
   ///
   /// A press on a spot is on `target` whatever object is seen there. Of two spots under the
   /// pointer, the one added last has the press.

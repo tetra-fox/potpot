@@ -134,9 +134,10 @@ struct Params {
 }
 
 impl Params {
-  /// Adds the parameters to a panel that has none yet, from the dials [`dials`] returns.
+  /// Adds the parameters to a panel that has none yet.
   ///
-  /// Each stands where `values` has it at its place among the panel's parameters.
+  /// Their dials are the ones [`dials`] returns. Each stands where `values` has it at its place
+  /// among the panel's parameters.
   fn add(panel: &mut Panel<Param>, values: &Arc<[AtomicU32]>, dials: [Dial; 5]) -> Self {
     let mut place = 0;
     let [threshold, ratio, attack, release, makeup] = dials.map(|dial| {
@@ -154,7 +155,9 @@ impl Params {
   }
 }
 
-/// Returns the dials of the threshold, the ratio, the attack, the release and the makeup.
+/// Returns the dials of the compressor's parameters.
+///
+/// They are the threshold, the ratio, the attack, the release and the makeup, in that order.
 fn dials() -> [Dial; 5] {
   [
     Dial::along(LEVELS, -24.0, None, 1, " DB"),
@@ -165,7 +168,9 @@ fn dials() -> [Dial; 5] {
   ]
 }
 
-/// Where the parameters that bend the curve stand, each in its own units.
+/// Where the parameters that bend the curve stand.
+///
+/// Each is in its own units.
 #[derive(Clone, Copy, PartialEq)]
 struct Shape {
   /// The threshold in decibels.
@@ -183,7 +188,9 @@ impl Shape {
     )
   }
 
-  /// Returns the shape of the threshold, the ratio and the makeup at parts of their turns.
+  /// Returns the shape at parts of the parameters' turns.
+  ///
+  /// The parts are of the threshold, the ratio and the makeup.
   fn at([threshold, ratio, makeup]: [f32; 3]) -> Self {
     Self {
       threshold: LEVELS.plain(threshold),
@@ -422,10 +429,10 @@ fn panel(values: &Arc<[AtomicU32]>, dials: [Dial; 5], feed: Feed) -> (Panel<Para
   (panel, params)
 }
 
-/// Adds the meter of the gain reduction, whose middle is `x` across.
+/// Adds the meter of the gain reduction.
 ///
-/// The reduction grows down from the top: its meter is a level's turned half around. Its lights
-/// are all of one color, and throw no light on the panel.
+/// Its middle is `x` across. The reduction grows down from the top: its meter is a level's
+/// turned half around. Its lights are all of one color, and throw no light on the panel.
 fn reduction_meter(panel: &mut Panel<Param>, level: Meter, x: f32) {
   let seat = Arc::new(level.seat());
   for seat in level.seats(&seat, x, METER_FOOT) {
