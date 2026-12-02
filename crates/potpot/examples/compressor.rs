@@ -31,7 +31,7 @@ use potpot_window::controls::axis::Axis;
 use potpot_window::controls::flat::{Color, Flat};
 use potpot_window::controls::interaction::{Dial, Drag, Target};
 use potpot_window::controls::layout;
-use potpot_window::controls::plot::Plot;
+use potpot_window::controls::plot::{Chart, Plot};
 use potpot_window::{Feed, Param};
 
 use crate::shared::{GRID, LABELS, Noise};
@@ -56,6 +56,12 @@ const MAKEUPS: Axis = Axis::linear([0.0, MOST_MAKEUP]);
 /// The loudest is the loudest that goes in with all the makeup, so the curve and its bend are
 /// in the picture wherever the parameters stand.
 const LEVELS_OUT: Axis = Axis::linear([QUIETEST, MOST_MAKEUP]);
+/// The reduction on the wide screen, which hangs from the top.
+///
+/// A decibel of it is as long as a decibel of [`LEVELS`].
+const HUNG: Axis = Axis::linear([-QUIETEST, 0.0]);
+/// The blocks the wide screen looks back over, oldest first.
+const BLOCKS_PAST: Axis = Axis::linear([0.0, (BLOCKS - 1) as f32]);
 /// The decibels of reduction that light all of its meter.
 const REDUCTIONS: Axis = Axis::linear([0.0, 24.0]);
 /// The decibels the level meters show, from no light to all.
@@ -108,14 +114,27 @@ const LOUD_EDGE: Color = [0.2, 0.62, 0.7, 1.0];
 /// How far down the names printed under the screens are.
 const CAPTION_Y: f32 = 294.0;
 
-/// Returns the place of the curve's picture on its screen.
-fn curve_plot() -> Plot {
-  Screen::new(CURVE_GLASS.x, CURVE_GLASS.y).plot(CURVE, INSET)
+/// Returns the chart of the level out over the level in, on the curve's screen.
+fn curve_chart() -> Chart {
+  Chart {
+    plot: Screen::new(CURVE_GLASS.x, CURVE_GLASS.y).plot(CURVE, INSET),
+    across: LEVELS,
+    up: LEVELS_OUT,
+  }
 }
 
 /// Returns the place of the wide screen's picture.
 fn past_plot() -> Plot {
   Screen::new(PAST_GLASS.x, PAST_GLASS.y).plot(PAST_SCREEN, INSET)
+}
+
+/// Returns the chart of the wide screen's blocks with `up` up it.
+fn past_chart(up: Axis) -> Chart {
+  Chart {
+    plot: past_plot(),
+    across: BLOCKS_PAST,
+    up,
+  }
 }
 
 /// Returns how many decibels a compressor takes off a level.
@@ -211,7 +230,7 @@ impl Shape {
 
   /// Returns where on the curve's picture a level in is.
   fn on_curve(self, level: f32) -> [f32; 2] {
-    curve_plot().at([LEVELS.turn(level), LEVELS_OUT.turn(self.level_out(level))])
+    curve_chart().at([level, self.level_out(level)])
   }
 
   /// Returns where the dot on the bend is.
@@ -238,18 +257,17 @@ fn bend_drag() -> Drag {
 ///
 /// There is one for each twelve decibels, and one where the level out is the level in.
 fn curve_grid() -> Flat {
-  let (mut flat, plot) = (Flat::default(), curve_plot());
-  plot.divide(&mut flat, 5, 7, GRID);
-  let same = |level: f32| plot.at([LEVELS.turn(level), LEVELS_OUT.turn(level)]);
-  flat.line(same(LEVELS.plain(0.0)), same(LEVELS.plain(1.0)), 1.0, GRID);
+  let (mut flat, chart) = (Flat::default(), curve_chart());
+  chart.plot.divide(&mut flat, 5, 7, GRID);
+  flat.line(chart.at([QUIETEST; 2]), chart.at([0.0; 2]), 1.0, GRID);
   // the loudest that goes in, as a level out, named at the left, where the curve is under it
   // whatever the makeup
-  let [x, y] = plot.at([0.0, LEVELS_OUT.turn(LEVELS.plain(1.0))]);
+  let [x, y] = chart.at([QUIETEST, 0.0]);
   flat.legend("0 DB", [x + 4.0, y + 4.0], 6.0, 1.0, LABELS);
   // over the curve's left end wherever the makeup puts it
-  let [x, y] = plot.at([0.0, 0.42]);
+  let [x, y] = chart.plot.at([0.0, 0.42]);
   flat.legend("OUT", [x + 4.0, y], 6.0, 1.0, LABELS);
-  let [x, y] = plot.at([1.0, 0.0]);
+  let [x, y] = chart.at([0.0, QUIETEST]);
   flat.legend("IN", [x - 16.0, y - 10.0], 6.0, 1.0, LABELS);
   flat
 }
@@ -260,7 +278,7 @@ fn curve_grid() -> Flat {
 fn curve(shape: Shape, held: bool) -> Flat {
   let mut flat = Flat::default();
   // straight to the bend and straight on from it
-  let levels = [LEVELS.plain(0.0), shape.threshold, LEVELS.plain(1.0)];
+  let levels = [QUIETEST, shape.threshold, 0.0];
   flat.curve(&levels.map(|level| shape.on_curve(level)), 2.2, TRACE);
   shared::dot(&mut flat, shape.bend(), DOT_REACH, AMBER, held);
   flat
@@ -288,12 +306,9 @@ fn past_grid() -> Flat {
 ///
 /// It is a filled region that stands on the foot of the picture, with a line along its top.
 fn past_level(levels: &[f32]) -> Flat {
-  let (mut flat, plot) = (Flat::default(), past_plot());
-  let last = (levels.len() - 1) as f32;
-  let edge: Vec<[f32; 2]> = (levels.iter().enumerate())
-    .map(|(block, level)| plot.at([block as f32 / last, LEVELS.turn(*level)]))
-    .collect();
-  flat.area(&edge, plot.max[1], LOUD);
+  let (mut flat, chart) = (Flat::default(), past_chart(LEVELS));
+  let edge = chart.spread(levels);
+  chart.plot.fill(&mut flat, &edge, LOUD);
   flat.curve(&edge, 1.2, LOUD_EDGE);
   flat
 }
@@ -302,16 +317,12 @@ fn past_level(levels: &[f32]) -> Flat {
 ///
 /// It is a line that hangs from the top of the picture, drawn with the threshold's line.
 ///
-/// A decibel of reduction is as long as a decibel of level. `threshold` is where its parameter
-/// stands. The threshold's name is under its line, or over it where the line is too near the
-/// foot of the picture for that.
+/// `threshold` is where its parameter stands. The threshold's name is under its line, or over it
+/// where the line is too near the foot of the picture for that.
 fn past_reduction((reductions, threshold): &(Vec<f32>, f32)) -> Flat {
-  let (mut flat, plot) = (Flat::default(), past_plot());
-  let last = (reductions.len() - 1) as f32;
-  let edge: Vec<[f32; 2]> = (reductions.iter().enumerate())
-    .map(|(block, reduction)| plot.at([block as f32 / last, LEVELS.turn(-reduction)]))
-    .collect();
-  flat.curve(&edge, 1.8, AMBER);
+  let (mut flat, chart) = (Flat::default(), past_chart(HUNG));
+  flat.curve(&chart.spread(reductions), 1.8, AMBER);
+  let plot = chart.plot;
   flat.line(
     plot.at([0.0, *threshold]),
     plot.at([1.0, *threshold]),
