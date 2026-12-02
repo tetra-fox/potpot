@@ -12,7 +12,8 @@ impl<P> Panel<P> {
   ///
   /// It turns `parameter`.
   ///
-  /// A [`Drawn::spot`](crate::Drawn::spot) in a [`Panel::draw`] closure is where it is pressed.
+  /// A [`Panel::dot`] on a screen, or a [`Drawn::spot`](crate::Drawn::spot) in a [`Panel::draw`]
+  /// closure, is where it is pressed.
   ///
   /// # Panics
   ///
@@ -33,7 +34,8 @@ impl<P> Panel<P> {
   /// its side of `room`, the width and height in points of the room the drawn control moves in.
   /// So a dot drawn where the two parameters put it in that room keeps to the pointer.
   ///
-  /// A [`Drawn::spot`](crate::Drawn::spot) in a [`Panel::draw`] closure is where it is pressed.
+  /// A [`Panel::dot`] on a screen, or a [`Drawn::spot`](crate::Drawn::spot) in a [`Panel::draw`]
+  /// closure, is where it is pressed.
   ///
   /// # Panics
   ///
