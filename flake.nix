@@ -9,16 +9,14 @@
         mingw = ci.lib.mingw pkgs;
       in {
         default = pkgs.mkShell {
-          packages =
-            [
-              (ci.lib.toolchain pkgs ./rust-toolchain.toml)
-              pkgs.just
-            ]
-            # links the x86_64-pc-windows-gnu build that `just check-windows` makes
-            ++ mingw.packages;
+          packages = [
+            (ci.lib.toolchain pkgs ./rust-toolchain.toml)
+            pkgs.just
+          ];
 
+          # the mingw compiler builds the x86_64-pc-windows-gnu target
           env =
-            mingw.env
+            mingw
             // {
               LD_LIBRARY_PATH = ci.lib.windowLibs pkgs;
             };
