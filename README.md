@@ -13,6 +13,7 @@ under one light, so shadows, shine and the spill of a lamp come from the scene.
 | `potpot`          | Draws a lit scene of parts with wgpu and returns the object under a point                                    |
 | `potpot-controls` | What a panel's controls do and its displays plot, with no look and no dependencies                           |
 | `potpot-window`   | A baseview window for a panel of controls, and an editor for [nice-plug](https://crates.io/crates/nice-plug) |
+| `potpot-panel`    | Parts of a lit plugin panel, each bound to a parameter                                                       |
 
 ## Usage
 
@@ -28,38 +29,28 @@ just render demo out.png 2 --page 1 # the demo's settings, at twice its size
 just render gallery out.png knobs   # one page: knobs, faders, buttons, lights, rings, meters, pads, screens, selectors, retro, industrial, materials
 ```
 
-`just example flat` draws no lit scene. A panel's look is a `Skin`:
+A panel of two knobs, in a window of its own:
 
 ```rust,no_run
-use potpot_window::controls::flat::Flat;
-use potpot_window::controls::interaction::{Control, Dial, Readout, Target};
-use potpot_window::{Gpu, Opening, Param, Settings, Skin, View, wgpu};
+use potpot_panel::Panel;
+use potpot_panel::potpot::parts::Knob;
+use potpot_panel::window::controls::interaction::Dial;
+use potpot_panel::window::{Opening, Param, baseview};
 
-// one control, drawn as a bar as long as its value
-struct Bar;
-
-impl Skin for Bar {
-  fn prepare(&mut self, _: &Gpu, view: &View, over: &mut Flat) {
-    over.rect([20.0, 40.0], [20.0 + 160.0 * view.controls[0].value, 60.0], [1.0; 4]);
-  }
-  fn draw(&self, _: &mut wgpu::CommandEncoder, _: &wgpu::TextureView, _: [u32; 4]) {}
-  fn target_at(&self, at: [f32; 2]) -> Option<Target> {
-    (40.0..60.0).contains(&at[1]).then_some(Target::Control(0))
-  }
-}
-
-fn main() -> Result<(), potpot_window::baseview::Error> {
-  let settings = Settings::new("Bar", [200.0, 100.0]);
-  let params = vec![Param::free(Dial::linear([0.0, 1.0], 0.5, None, 2, ""))];
-  let controls = vec![Control::new(0, Readout::new(4))];
-  let opened = potpot_window::open(settings, params, controls, Opening::alone(), |_| Bar)?;
-  opened.window.run_until_closed()
+fn main() -> Result<(), baseview::Error> {
+  let mut panel = Panel::new("pan and gain", [240.0, 150.0]);
+  let pan = panel.param(Param::free(Dial::linear([-100.0, 100.0], 0.0, None, 0, "")));
+  let gain = panel.param(Param::free(Dial::linear([-24.0, 24.0], 0.0, None, 1, " DB")));
+  let knob = Knob::chicken_head(22.0, 18.0);
+  panel.knob(pan, [70.0, 55.0], knob).label("PAN").readout();
+  panel.knob(gain, [170.0, 55.0], knob).label("GAIN").readout();
+  panel.open(Opening::alone())?.window.run_until_closed()
 }
 ```
 
-`crates/potpot-window/examples/flat.rs` is a whole panel written this way.
-`potpot_window::nice_plug` makes one the editor of a plugin, and `potpot_window::picture` draws
-one to pixels with no window.
+`potpot_window::picture` draws a panel to pixels with no window, and `potpot_window::nice_plug`
+makes one the editor of a plugin. A panel drawn some other way is a `potpot_window::Skin`, as
+in `crates/potpot-window/examples/flat.rs`.
 
 ## Platform support
 
